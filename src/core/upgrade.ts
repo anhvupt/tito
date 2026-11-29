@@ -32,12 +32,11 @@ export type UpgradeFile = {
   readonly path: string;
   readonly action: "create" | "replace" | "keep" | "append" | "conflict";
   readonly body?: string;
-  readonly encoding?: "utf8" | "latin1";
 };
 
-function readIfFile(root: string, path: string, encoding: "utf8" | "latin1" = "utf8"): string | null {
+function readIfFile(root: string, path: string): string | null {
   try {
-    return readFileSync(join(root, path), encoding);
+    return readFileSync(join(root, path), "utf8");
   } catch {
     return null;
   }
@@ -66,15 +65,14 @@ export function refreshAgentsBootstrap(current: string): string {
 
 export function planUpgrade(
   root: string,
-  ownedFiles: readonly { path: string; body: string; encoding?: "utf8" | "latin1" }[],
+  ownedFiles: readonly { path: string; body: string }[],
 ): UpgradeFile[] {
   const files: UpgradeFile[] = ownedFiles.map((file) => {
-    const encoding = file.encoding ?? "utf8";
-    const current = readIfFile(root, file.path, encoding);
+    const current = readIfFile(root, file.path);
     const action = ownedText(current, file.body);
     return action === "keep"
       ? { path: file.path, action }
-      : { path: file.path, action, body: file.body, encoding };
+      : { path: file.path, action, body: file.body };
   });
   const yaml = readIfFile(root, "tito.yaml");
   const withModels = yaml === null ? null : addMissingModels(yaml);
@@ -129,9 +127,7 @@ export function projectModels(root: string): ModelsConfig | undefined {
   return text === null ? undefined : readConfigText(text)?.models;
 }
 
-export function titoOwnedFiles(
-  models?: ModelsConfig,
-): { path: string; body: string; encoding?: "utf8" | "latin1" }[] {
+export function titoOwnedFiles(models?: ModelsConfig): { path: string; body: string }[] {
   return [
     ...compiledCursorAgents(models),
     ...shippedSkills(),
@@ -225,6 +221,6 @@ export function applyUpgrade(root: string, files: readonly UpgradeFile[]): void 
     if (file.action === "keep" || file.body === undefined) continue;
     const absolute = join(root, file.path);
     mkdirSync(dirname(absolute), { recursive: true });
-    writeFileSync(absolute, file.body, file.encoding ?? "utf8");
+    writeFileSync(absolute, file.body, "utf8");
   }
 }

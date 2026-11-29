@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -99,15 +100,26 @@ test("[unit] SK-2 shippedSkills returns sorted tito references and SKILL.md only
     paths.includes(".cursor/skills/vietnamese-landing-copy/assets/vi.json.template"),
     true,
   );
-  const png = shippedSkills().find(
-    (file) => file.path === ".cursor/skills/viet-humanize/assets/social-preview.png",
-  );
-  assert.equal(png?.encoding, "latin1");
-  assert.ok(png);
-  assert.equal(
-    Buffer.from(png.body, "latin1").equals(
-      read(join("templates/cursor/skills/viet-humanize/assets", "social-preview.png")),
-    ),
-    true,
-  );
+  assert.equal(paths.includes(".cursor/skills/viet-humanize/assets/social-preview.png"), false);
+  assert.equal(paths.includes(".cursor/skills/viet-humanize/assets/banner.svg"), false);
+});
+
+test("[unit] SK-4 shippedSkills throws when a skill file is not UTF-8", async () => {
+  // Arrange
+  const { shippedSkills } = await import("../dist/core/init.js");
+  const root = mkdtempSync(join(tmpdir(), "tito-skill-utf8-"));
+  const skill = join(root, "sample");
+  mkdirSync(skill);
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: sample\n---\n# Sample\n");
+  writeFileSync(join(skill, "blob.bin"), Buffer.from([0xff, 0xfe, 0xfd]));
+
+  try {
+    // Act
+    const run = () => shippedSkills(root);
+
+    // Assert
+    assert.throws(run, /Skill file is not valid UTF-8: \.cursor\/skills\/sample\/blob\.bin/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

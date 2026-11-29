@@ -7,4 +7,4 @@ Vendored from the `skills/vietnamese-landing-copy` folder only.
 - License: MIT (see `LICENSE` in this folder)
 - Copied: 2026-11-29
 
-Skill content is unchanged except two relative `CONTRIBUTING.md` links, which now point at that commit because the upstream file sits outside this skill folder.
+Skill content is unchanged except two relative `CONTRIBUTING.md` links, which now point at that commit because the upstream file sits outside this skill folder, and a shortened `description` so Tito's always-on catalog stays within budget. The full guidance remains in the skill body.

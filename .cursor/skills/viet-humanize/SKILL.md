@@ -1,6 +1,6 @@
 ---
 name: viet-humanize
-description: 'Viết và biên tập tiếng Việt theo mục đích, người đọc và giọng của người dùng. Tự áp dụng khi soạn hoặc sửa câu trả lời, tin nhắn, email, bài viết, tài liệu, báo cáo, bản dịch và nội dung sáng tạo. Dùng khi muốn viết tự nhiên, rõ ý, bớt sáo hoặc giữ giọng riêng. Có công cụ rà văn bản và kiểm tra bảo toàn dữ kiện.'
+description: Make Vietnamese read naturally.
 license: MIT
 metadata:
   version: "1.8.0"

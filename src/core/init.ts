@@ -33,7 +33,6 @@ export type InitFile = PlannedFile | {
   readonly path: string;
   readonly action: "create" | "append";
   readonly body: string;
-  readonly encoding?: "utf8" | "latin1";
 } | {
   readonly path: string;
   readonly action: "conflict" | "keep";
@@ -222,49 +221,53 @@ function byName(left: { name: string }, right: { name: string }): number {
   return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
 }
 
-function skillBody(absolute: string): { body: string; encoding: "utf8" | "latin1" } {
+function readUtf8SkillFile(absolute: string, shippedPath: string): string {
   const bytes = readFileSync(absolute);
-  if (!bytes.includes(0)) {
-    const text = bytes.toString("utf8");
-    if (Buffer.from(text, "utf8").equals(bytes)) return { body: text, encoding: "utf8" };
+  const text = bytes.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(bytes)) {
+    throw new Error(`Skill file is not valid UTF-8: ${shippedPath}`);
   }
-  return { body: bytes.toString("latin1"), encoding: "latin1" };
+  return text;
 }
 
 function skillFiles(
   dir: string,
   relativeDir: string,
-): { relativePath: string; body: string; encoding: "utf8" | "latin1" }[] {
-  const found: { relativePath: string; body: string; encoding: "utf8" | "latin1" }[] = [];
+  skillName: string,
+): { relativePath: string; body: string }[] {
+  const found: { relativePath: string; body: string }[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort(byName)) {
     const relativePath = relativeDir === "" ? entry.name : `${relativeDir}/${entry.name}`;
     const absolute = join(dir, entry.name);
     if (entry.isDirectory()) {
-      found.push(...skillFiles(absolute, relativePath));
+      found.push(...skillFiles(absolute, relativePath, skillName));
       continue;
     }
     if (!entry.isFile() || relativePath === "SKILL.md") continue;
-    found.push({ relativePath, ...skillBody(absolute) });
+    found.push({
+      relativePath,
+      body: readUtf8SkillFile(absolute, `.cursor/skills/${skillName}/${relativePath}`),
+    });
   }
   return found;
 }
 
-export function shippedSkills(): { path: string; body: string; encoding: "utf8" | "latin1" }[] {
-  const root = join(dirname(fileURLToPath(import.meta.url)), "../../templates/cursor/skills");
-  const files: { path: string; body: string; encoding: "utf8" | "latin1" }[] = [];
+export function shippedSkills(
+  root = join(dirname(fileURLToPath(import.meta.url)), "../../templates/cursor/skills"),
+): { path: string; body: string }[] {
+  const files: { path: string; body: string }[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const skillRoot = join(root, entry.name);
+    const skillPath = `.cursor/skills/${entry.name}/SKILL.md`;
     files.push({
-      path: `.cursor/skills/${entry.name}/SKILL.md`,
-      body: readFileSync(join(skillRoot, "SKILL.md"), "utf8"),
-      encoding: "utf8",
+      path: skillPath,
+      body: readUtf8SkillFile(join(skillRoot, "SKILL.md"), skillPath),
     });
-    for (const file of skillFiles(skillRoot, "")) {
+    for (const file of skillFiles(skillRoot, "", entry.name)) {
       files.push({
         path: `.cursor/skills/${entry.name}/${file.relativePath}`,
         body: file.body,
-        encoding: file.encoding,
       });
     }
   }
@@ -402,12 +405,7 @@ export function planInitialization(
   const skills = shippedSkills().map((skill) =>
     exists(report.root, skill.path)
       ? { path: skill.path, action: "keep" as const }
-      : {
-          path: skill.path,
-          action: "create" as const,
-          body: skill.body,
-          encoding: skill.encoding,
-        },
+      : { path: skill.path, action: "create" as const, body: skill.body },
   );
   const template = pullRequestTemplate();
   const pullRequest = exists(report.root, PULL_REQUEST_TEMPLATE_PATH)
@@ -430,12 +428,7 @@ export function formatInitialization(plan: ReturnType<typeof planInitialization>
   for (const file of plan.files) {
     lines.push(`${file.path}: ${file.action}`);
     if (file.action === "create" || file.action === "append") {
-      const binary = "encoding" in file && file.encoding === "latin1";
-      lines.push(
-        "---",
-        binary ? `(binary ${Buffer.byteLength(file.body, "latin1")} bytes)` : file.body.trimEnd(),
-        "---",
-      );
+      lines.push("---", file.body.trimEnd(), "---");
     }
   }
   return `${lines.join("\n")}\n`;
@@ -465,8 +458,7 @@ export function applyInitialization(plan: ReturnType<typeof planInitialization>)
       if (file.action !== "create") continue;
       const absolute = join(plan.root, file.path);
       mkdirSync(dirname(absolute), { recursive: true });
-      const encoding = "encoding" in file && file.encoding === "latin1" ? "latin1" : "utf8";
-      writeFileSync(absolute, file.body, { encoding, flag: "wx" });
+      writeFileSync(absolute, file.body, { encoding: "utf8", flag: "wx" });
       created.push(absolute);
     }
   } catch (error) {
