@@ -26,7 +26,12 @@ export const BUDGETS = Object.freeze({
   card: 400,
 });
 
-export const CEILINGS: Readonly<Record<string, number>> = Object.freeze({});
+export const CEILINGS: Readonly<Record<string, number>> = Object.freeze({
+  "always-on": 2217,
+  "command:tito-local-startup": 2676,
+  "command:viet-humanize": 3535,
+  "command:vietnamese-landing-copy": 4068,
+});
 
 const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const FIELD = /^(description|alwaysApply|globs|disable-model-invocation):[ \t]*(.*)$/;

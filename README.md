@@ -112,7 +112,7 @@ The first `init` prints the plan and writes nothing. In a terminal, omitting
 `solo-fast`. A script or piped command must still pass `--profile`.
 `--confirm` creates the missing `tito.yaml`, specialist agents, and `/tito`
 skills. It also installs Tito's scoped rules under `.cursor/rules/`
-(pull-request, screen-language, init-upgrade-admin, and commit-branch). If
+(pull-request, screen-language, vietnamese-copy, init-upgrade-admin, and commit-branch). If
 `AGENTS.md` already exists, Tito appends its bootstrap and leaves
 the existing guidance in place. It refuses to overwrite a Tito file that is
 already there. In a terminal, `tito init --confirm` then asks for the git base

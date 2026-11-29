@@ -1,0 +1,12 @@
+---
+description: Vietnamese UI and marketing copy. Pull when writing or reviewing Vietnamese text.
+alwaysApply: false
+---
+
+- This rule applies only when writing or reviewing Vietnamese text.
+- Landing pages, marketing copy, and UI strings follow `vietnamese-landing-copy` in `.cursor/skills/vietnamese-landing-copy/`.
+- Vietnamese that should read naturally follows `viet-humanize` in `.cursor/skills/viet-humanize/`.
+- Use both skills for Vietnamese UI or marketing copy. Use `viet-humanize` for other Vietnamese prose.
+- When a project's own voice or copy rules conflict with these skills, the project's rules win.
+- When Python is available, check landing and UI copy with `.cursor/skills/vietnamese-landing-copy/scripts/validate_copy.py`.
+- When Python is available, check natural Vietnamese with `.cursor/skills/viet-humanize/scripts/vi_scan.py`.

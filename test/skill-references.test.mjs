@@ -90,4 +90,24 @@ test("[unit] SK-2 shippedSkills returns sorted tito references and SKILL.md only
     ".cursor/skills/tito/references/packets.md",
   ]);
   assert.deepEqual(initPaths, [".cursor/skills/tito-init/SKILL.md"]);
+  assert.equal(
+    paths.includes(".cursor/skills/vietnamese-landing-copy/scripts/validate_copy.py"),
+    true,
+  );
+  assert.equal(paths.includes(".cursor/skills/viet-humanize/scripts/vi_scan.py"), true);
+  assert.equal(
+    paths.includes(".cursor/skills/vietnamese-landing-copy/assets/vi.json.template"),
+    true,
+  );
+  const png = shippedSkills().find(
+    (file) => file.path === ".cursor/skills/viet-humanize/assets/social-preview.png",
+  );
+  assert.equal(png?.encoding, "latin1");
+  assert.ok(png);
+  assert.equal(
+    Buffer.from(png.body, "latin1").equals(
+      read(join("templates/cursor/skills/viet-humanize/assets", "social-preview.png")),
+    ),
+    true,
+  );
 });
