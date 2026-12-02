@@ -117,7 +117,10 @@ test("[unit] upgrade of an old AGENTS.md installs the decision-authority rule", 
     assert.match(agents, /`client-careful` still asks for medium/);
     assert.match(agents, /premium-model fan-out/);
     assert.match(agents, /`Decided:`/);
-    assert.equal(agents.split("show the test cases").length - 1, 1);
+    assert.equal(
+      agents.split("After the user approves that message, start implementation").length - 1,
+      1,
+    );
     assert.match(agents, /Agent mode does not approve it/);
   } finally {
     rmSync(root, { recursive: true, force: true });
