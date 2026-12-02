@@ -64,7 +64,7 @@ test("upgrade replaces Tito files and leaves consumer rules", () => {
     pullRequestRule,
     /Later slices of one approved plan land on that open pull request/,
   );
-  for (const name of ["screen-language.mdc", "init-upgrade-admin.mdc", "commit-branch.mdc"]) {
+  for (const name of ["screen-language.mdc", "vietnamese-copy.mdc", "init-upgrade-admin.mdc", "commit-branch.mdc"]) {
     const body = readFileSync(join(root, ".cursor/rules", name), "utf8");
     assert.match(body, /^---\n/);
     assert.match(body, /description:/);

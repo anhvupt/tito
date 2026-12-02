@@ -217,30 +217,57 @@ function exists(root: string, path: string): boolean {
   }
 }
 
-export function shippedSkills(): { path: string; body: string }[] {
-  const root = join(dirname(fileURLToPath(import.meta.url)), "../../templates/cursor/skills");
+function byName(left: { name: string }, right: { name: string }): number {
+  return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+}
+
+function readUtf8SkillFile(absolute: string, shippedPath: string): string {
+  const bytes = readFileSync(absolute);
+  const text = bytes.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(bytes)) {
+    throw new Error(`Skill file is not valid UTF-8: ${shippedPath}`);
+  }
+  return text;
+}
+
+function skillFiles(
+  dir: string,
+  relativeDir: string,
+  skillName: string,
+): { relativePath: string; body: string }[] {
+  const found: { relativePath: string; body: string }[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true }).sort(byName)) {
+    const relativePath = relativeDir === "" ? entry.name : `${relativeDir}/${entry.name}`;
+    const absolute = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...skillFiles(absolute, relativePath, skillName));
+      continue;
+    }
+    if (!entry.isFile() || relativePath === "SKILL.md") continue;
+    found.push({
+      relativePath,
+      body: readUtf8SkillFile(absolute, `.cursor/skills/${skillName}/${relativePath}`),
+    });
+  }
+  return found;
+}
+
+export function shippedSkills(
+  root = join(dirname(fileURLToPath(import.meta.url)), "../../templates/cursor/skills"),
+): { path: string; body: string }[] {
   const files: { path: string; body: string }[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
+    const skillRoot = join(root, entry.name);
+    const skillPath = `.cursor/skills/${entry.name}/SKILL.md`;
     files.push({
-      path: `.cursor/skills/${entry.name}/SKILL.md`,
-      body: readFileSync(join(root, entry.name, "SKILL.md"), "utf8"),
+      path: skillPath,
+      body: readUtf8SkillFile(join(skillRoot, "SKILL.md"), skillPath),
     });
-    const referencesRoot = join(root, entry.name, "references");
-    let names: string[] = [];
-    try {
-      if (!statSync(referencesRoot).isDirectory()) continue;
-      names = readdirSync(referencesRoot, { withFileTypes: true })
-        .filter((item) => item.isFile() && item.name.endsWith(".md"))
-        .map((item) => item.name)
-        .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-    } catch {
-      continue;
-    }
-    for (const name of names) {
+    for (const file of skillFiles(skillRoot, "", entry.name)) {
       files.push({
-        path: `.cursor/skills/${entry.name}/references/${name}`,
-        body: readFileSync(join(referencesRoot, name), "utf8"),
+        path: `.cursor/skills/${entry.name}/${file.relativePath}`,
+        body: file.body,
       });
     }
   }

@@ -342,7 +342,7 @@ test("fresh init keeps the bootstrap within 1,500 tokens and installs scoped rul
   assert.match(agents, /`solo-fast` 12/);
   assert.equal(readFileSync(join(root, ".cursor/rules/tourdef.mdc"), "utf8"), "consumer rule\n");
   assert.equal(readFileSync(join(root, ".cursor/rules/pull-request.mdc"), "utf8"), "user edited rule\n");
-  for (const name of ["screen-language.mdc", "init-upgrade-admin.mdc", "commit-branch.mdc"]) {
+  for (const name of ["screen-language.mdc", "vietnamese-copy.mdc", "init-upgrade-admin.mdc", "commit-branch.mdc"]) {
     const body = readFileSync(join(root, ".cursor/rules", name), "utf8");
     assert.match(body, /^---\n/);
     assert.match(body, /description:/);
