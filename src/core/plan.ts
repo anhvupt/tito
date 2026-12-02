@@ -98,6 +98,7 @@ export type TestFirstExpectation = {
 export type ImplementationPlanDocument = {
   readonly domain: string;
   readonly decisions: readonly string[];
+  readonly screenContract: readonly string[];
   readonly testCases: readonly string[];
   readonly docsImpact: readonly string[];
   readonly slicesAndBranch: readonly string[];
@@ -114,9 +115,12 @@ export function renderImplementationPlan(plan: ImplementationPlanDocument): stri
     plan.testFirst.length > 0
       ? plan.testFirst.map((item) => `- \`${item.file}\`: ${item.expectedFailure}`).join("\n")
       : "-";
+  const screenContract =
+    plan.screenContract.length > 0 ? plan.screenContract : ["No screen change."];
   return [
     bulletSection("Domain", [plan.domain]),
     bulletSection("Decisions", plan.decisions),
+    bulletSection("Screen contract", screenContract),
     bulletSection("Test cases", plan.testCases),
     `## Test-first commit\n${cases}`,
     bulletSection("Docs impact", plan.docsImpact),

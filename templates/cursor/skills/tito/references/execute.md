@@ -12,7 +12,7 @@ Restate the goal and what is out of scope. Confirm that reading only when the go
 
 A new command, a new write behavior, or any technical choice is always Plan first. That response is the plan only. No source edits. Skip the plan only when the user clearly instructs that this slice does not need a plan.
 
-Write one plan, then stop. Plans open with Domain, Decisions, Test cases, Docs impact, and Slices and branch. Section contents live in `AGENTS.md`. Decide-versus-ask, work-plan prerequisites, spec-then-tests-then-code, and lifecycle states live in `.cursor/rules/lifecycle.mdc`. Load `.cursor/rules/model-routing.mdc` only when choosing a model tier.
+Write one plan, then stop. Plans open with Domain, Decisions, Screen contract, Test cases, Docs impact, and Slices and branch. Section contents live in `AGENTS.md`. Decide-versus-ask, work-plan prerequisites, spec-then-tests-then-code, and lifecycle states live in `.cursor/rules/lifecycle.mdc`. Load `.cursor/rules/model-routing.mdc` only when choosing a model tier.
 
 ## Approval
 

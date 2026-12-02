@@ -19,7 +19,7 @@ Carry one `Decided:` line after Tito decisions, as `AGENTS.md` requires.
 ## Discover → Plan → Approval → Code → Verify → Docs gate → Review
 
 1. **Discover.** Inspect without mutation. Preserve uncommitted work. Confirm intent only when the goal is unclear. Ask only large questions. Recommend Ask, Plan, or Agent as `AGENTS.md` states. Procedure: `references/execute.md`.
-2. **Plan.** A new command, a new write behavior, or any technical choice is always Plan first. That response is the plan only. No source edits. Plans open with Domain, Decisions, Test cases, Docs impact, and Slices and branch. Stop. Matching rule: `.cursor/rules/lifecycle.mdc`. Procedure: `references/execute.md`.
+2. **Plan.** A new command, a new write behavior, or any technical choice is always Plan first. That response is the plan only. No source edits. Plans open with Domain, Decisions, Screen contract, Test cases, Docs impact, and Slices and branch. Stop. Matching rule: `.cursor/rules/lifecycle.mdc`. Procedure: `references/execute.md`.
 3. **Approval.** Implementation starts only after that plan is approved. Agent mode does not approve it. Check out only after the user accepts.
 4. **Code.** Tito does not code in this chat. Send the slice to a sub-agent, then return to the user. For the launch checklist, load `references/packets.md` instead of `execute.md`. Matching rule: `.cursor/rules/delegation.mdc`.
 5. **Verify.** Report each approved test ID as passing or failing, plus lint and build. Procedure: `references/execute.md`.

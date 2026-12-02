@@ -82,17 +82,26 @@ test("apply --dry-run prints the plan and does not write", () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test("[unit] WP-1 bootstrap researches, judges, and opens plans with Domain", () => {
+test("[unit] PLAN-1 bootstrap lists the six sections and starts implementation after approval", () => {
   const block = titoBootstrapBlock();
   assert.match(block, /official sources/);
   assert.match(block, /judge/);
   assert.match(block, /Domain/);
-  const sections = ["Domain", "Decisions", "Test cases", "Docs impact", "Slices and branch"];
+  const sections = [
+    "Domain",
+    "Decisions",
+    "Screen contract",
+    "Test cases",
+    "Docs impact",
+    "Slices and branch",
+  ];
   const indexes = sections.map((name) => block.indexOf(name));
   for (let i = 0; i < indexes.length; i += 1) {
     assert.ok(indexes[i] >= 0, sections[i]);
     if (i > 0) assert.ok(indexes[i] > indexes[i - 1], sections[i]);
   }
+  assert.match(block, /No screen change\./);
+  assert.match(block, /After the user approves that message, start implementation/);
   const descriptionAt = block.indexOf("one-sentence description");
   const arrangeAt = block.indexOf("Arrange / Act / Assert");
   assert.ok(
@@ -106,11 +115,47 @@ test("[unit] WP-1 bootstrap researches, judges, and opens plans with Domain", ()
   assert.ok(Math.ceil(block.length / 4) <= 1500);
 });
 
+test("[unit] PLAN-2 a rendered plan places Screen contract between Decisions and Test cases", async () => {
+  const { renderImplementationPlan } = await import("../dist/core/plan.js");
+  const rendered = renderImplementationPlan({
+    domain: "One domain line.",
+    decisions: ["One decision line."],
+    screenContract: [],
+    testCases: ["One test line."],
+    docsImpact: ["One docs line."],
+    slicesAndBranch: ["One slice line."],
+    testFirst: [],
+  });
+  const decisionsAt = rendered.indexOf("## Decisions");
+  const screenAt = rendered.indexOf("## Screen contract");
+  const testCasesAt = rendered.indexOf("## Test cases");
+  assert.ok(decisionsAt >= 0, "Decisions heading");
+  assert.ok(screenAt > decisionsAt, "Screen contract heading after Decisions");
+  assert.ok(testCasesAt > screenAt, "Test cases heading after Screen contract");
+  assert.match(rendered, /## Screen contract\n- No screen change\./);
+});
+
+test("[unit] PLAN-2 edge a non-empty screen contract renders those bullets", async () => {
+  const { renderImplementationPlan } = await import("../dist/core/plan.js");
+  const rendered = renderImplementationPlan({
+    domain: "One domain line.",
+    decisions: ["One decision line."],
+    screenContract: ["/settings", "Save"],
+    testCases: ["One test line."],
+    docsImpact: ["One docs line."],
+    slicesAndBranch: ["One slice line."],
+    testFirst: [],
+  });
+  assert.match(rendered, /## Screen contract\n- \/settings\n- Save/);
+  assert.equal(rendered.includes("No screen change."), false);
+});
+
 test("[unit] an implementation plan renders the Test-first commit section", async () => {
   const { renderImplementationPlan } = await import("../dist/core/plan.js");
   const rendered = renderImplementationPlan({
     domain: "Business impact: a slice stops when the first commit is not tests.",
     decisions: ["Commit 1 changes only the listed test files."],
+    screenContract: [],
     testCases: ["Arrange a first commit touching a file outside the test list."],
     docsImpact: ["The git and pull request section of TITO-INITIAL-BRIEF.md."],
     slicesAndBranch: ["feat/test-first-guard from main."],
