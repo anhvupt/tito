@@ -78,10 +78,12 @@ test("H7 git merge main on feat/x allows", async () => {
   assert.equal(decideShell("git merge main", "feat/x").permission, "allow");
 });
 
-test("H8 gh pr merge asks unless autoMerge is true", async () => {
+test("H8 gh pr merge asks when autoMerge has no verified context", async () => {
   const { decideShell } = await hooks();
-  assert.equal(decideShell("gh pr merge 12 --squash", "feat/x").permission, "ask");
-  assert.equal(decideShell("gh pr merge 12 --squash", "feat/x", true).permission, "allow");
+  const command = "gh pr merge 12 --squash";
+  assert.equal(decideShell(command, "feat/x").permission, "ask");
+  assert.equal(decideShell(command, "feat/x", true).permission, "ask");
+  assert.equal(decideShell(command, "feat/x", { autoMerge: true, profile: "solo-fast" }).permission, "ask");
 });
 
 test("H9 gh pr review --approve denies", async () => {

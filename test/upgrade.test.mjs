@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { pullRequestTemplate } from "../dist/core/git-flow.js";
+import { TITO_BOOTSTRAP_END, TITO_BOOTSTRAP_START } from "../dist/core/plan.js";
 import { applyUpgrade, planUpgrade, titoOwnedFiles } from "../dist/core/upgrade.js";
 
 const cliPath = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const oldBootstrap = `${TITO_BOOTSTRAP_START}\n# Tito bootstrap\n\nOld Tito text.\n${TITO_BOOTSTRAP_END}\n`;
 
 test("upgrade replaces Tito files and leaves consumer rules", () => {
   const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
@@ -26,7 +28,7 @@ test("upgrade replaces Tito files and leaves consumer rules", () => {
   writeFileSync(join(root, ".github/pull_request_template.md"), "old template\n");
   writeFileSync(
     join(root, "AGENTS.md"),
-    "# Tourdef\n\nKeep this.\n\n# Tito bootstrap\n\nOld Tito text.\n",
+    `# Tourdef\n\nKeep this.\n\n${oldBootstrap}`,
   );
 
   const result = spawnSync(
@@ -104,7 +106,7 @@ test("upgrade replaces Tito files and leaves consumer rules", () => {
 test("[unit] upgrade of an old AGENTS.md installs the decision-authority rule", () => {
   const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
   try {
-    writeFileSync(join(root, "AGENTS.md"), "# Tito bootstrap\n\nOld Tito text.\n");
+    writeFileSync(join(root, "AGENTS.md"), oldBootstrap);
     const result = spawnSync(
       process.execPath,
       [cliPath, "upgrade", "--confirm", "--files-only", "--root", root],
@@ -186,6 +188,130 @@ function upgradeFilesOnly(root) {
     [cliPath, "upgrade", "--confirm", "--files-only", "--root", root],
     { encoding: "utf8", input: "" },
   );
+}
+
+function snapshot(root) {
+  return readdirSync(root, { recursive: true }).sort().map((path) => {
+    const file = join(root, path);
+    return statSync(file).isDirectory() ? [path] : [path, readFileSync(file)];
+  });
+}
+
+function upgradeConflictFixture(root, path, content) {
+  mkdirSync(join(root, ".cursor/agents"), { recursive: true });
+  writeFileSync(join(root, ".cursor/agents/tito-frontend.md"), "old Tito agent\n");
+  writeFileSync(join(root, "tito.yaml"), "schemaVersion: 1\nprofile: solo-balanced\n");
+  writeFileSync(join(root, "AGENTS.md"), oldBootstrap);
+  writeFileSync(join(root, path), content);
+}
+
+for (const [label, content] of [
+  ["an unbounded legacy heading", "# Tito bootstrap\nOld Tito notes.\n\n# Project rules\nKeep these.\n"],
+  ["a repeated start", `${TITO_BOOTSTRAP_START}\n${oldBootstrap}`],
+  ["a repeated end", `${oldBootstrap}${TITO_BOOTSTRAP_END}\n`],
+  ["reversed markers", `${TITO_BOOTSTRAP_END}\nKeep this.\n${TITO_BOOTSTRAP_START}\n`],
+  ["a missing end", `${TITO_BOOTSTRAP_START}\n# Project rules\nKeep these.\n`],
+  ["a missing start", `# Project rules\nKeep these.\n${TITO_BOOTSTRAP_END}\n`],
+  ["a malformed marker", "<!-- tito:bootstrap start\n# Project rules\nKeep these.\n"],
+  ["an inline marker pair", `Keep ${TITO_BOOTSTRAP_START} this ${TITO_BOOTSTRAP_END} paragraph.\n`],
+  ["a marker pair inside a backtick fence", "````md\n```\n" + oldBootstrap + "````\n"],
+  ["a marker pair inside a tilde fence", `~~~ markdown\n${oldBootstrap}~~~\n`],
+  ["a marker pair inside a list's fenced example", `- \`\`\`md\n${oldBootstrap.replace(/^(.+)$/gm, "  $1")}  \`\`\`\n`],
+  ["a marker pair inside a fence after a UTF-8 BOM", `\uFEFF~~~\n${oldBootstrap}~~~\n`],
+  ["a marker pair after an unclosed fence", `~~~\n${oldBootstrap}`],
+  ["an unclosed fence where Tito would append its bootstrap", "# Project rules\n\n```md\nProject example.\n"],
+  ["an unbounded heading alongside a valid pair", `${oldBootstrap}\n# Tito bootstrap\nProject notes.\n`],
+]) {
+  test(`[unit] UP-02 refuses every file write with ${label}`, () => {
+    const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+    try {
+      upgradeConflictFixture(root, "AGENTS.md", content);
+      const before = snapshot(root);
+
+      const files = planUpgrade(root, titoOwnedFiles());
+
+      assert.equal(files.find((file) => file.path === "AGENTS.md")?.action, "conflict");
+      assert.throws(() => applyUpgrade(root, files), /AGENTS\.md: conflict/);
+      assert.deepEqual(snapshot(root), before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test("[unit] UP-02 an existing hooks conflict blocks the whole core upgrade", () => {
+  const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+  try {
+    upgradeConflictFixture(root, ".cursor/hooks.json", "{ invalid\n");
+    const before = snapshot(root);
+    const files = planUpgrade(root, titoOwnedFiles());
+
+    assert.throws(() => applyUpgrade(root, files), /\.cursor\/hooks\.json: conflict/);
+    assert.deepEqual(snapshot(root), before);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+for (const path of ["AGENTS.md", ".cursor/hooks.json", ".cursor/agents/tito-frontend.md", "tito.yaml"]) {
+  test(`[integration] UP-02 a directory at ${path} blocks all writes`, () => {
+    const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+    try {
+      mkdirSync(join(root, path), { recursive: true });
+      writeFileSync(join(root, path, "notes.md"), "Keep these notes.\n");
+      const before = snapshot(root);
+
+      const result = upgradeFilesOnly(root);
+
+      assert.equal(result.status, 1, result.stderr);
+      assert.ok(result.stdout.split("\n").includes(`${path}: conflict`));
+      assert.doesNotMatch(result.stderr, /\n\s+at /);
+      assert.deepEqual(snapshot(root), before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const [path, content] of [
+  ["AGENTS.md", "# Tito bootstrap\nOld Tito notes.\n\n# Project rules\nKeep these.\n"],
+  [".cursor/hooks.json", "{ invalid\n"],
+]) {
+  test(`[cli] UP-02 reports ${path} conflicts in preview and blocks settings, npm and writes on confirm`, () => {
+    const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+    try {
+      upgradeConflictFixture(root, path, content);
+      const bin = join(root, "bin");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "npm"), '#!/bin/sh\ntouch "$TITO_TEST_NPM_MARKER"\nexit 42\n', { mode: 0o755 });
+      const before = snapshot(root);
+      const env = {
+        ...process.env,
+        PATH: `${bin}${delimiter}${process.env.PATH}`,
+        TITO_TEST_NPM_MARKER: join(root, "npm-ran"),
+      };
+      const run = (...args) => spawnSync(process.execPath, [cliPath, "upgrade", "--root", root, ...args], {
+        encoding: "utf8",
+        input: "",
+        env,
+      });
+
+      const preview = run();
+      const filesOnly = run("--confirm", "--files-only");
+      const confirmed = run("--confirm");
+
+      assert.equal(preview.status, 0, preview.stderr);
+      assert.ok(preview.stdout.split("\n").includes(`${path}: conflict`));
+      for (const result of [filesOnly, confirmed]) {
+        assert.equal(result.status, 1, result.stderr);
+        assert.ok(`${result.stdout}\n${result.stderr}`.split("\n").includes(`${path}: conflict`));
+        assert.doesNotMatch(result.stderr, /\n\s+at |Could not install/);
+      }
+      assert.deepEqual(snapshot(root), before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 }
 
 function cardModel(root, name) {
@@ -287,13 +413,31 @@ test("[integration] M6 upgrade missing autoMerge asks only that and keeps other 
   assert.equal(next.profile, "solo-balanced");
 });
 
-test("[unit] PM-9 settings merge keeps models and fills missing roles", async () => {
+test("[unit] PM-9 / UP-03 settings merge preserves comments, settings and models and fills missing roles", async () => {
   const { mergeSettings } = await import("../dist/core/upgrade.js");
   const { parseConfig } = await import("../dist/core/config.js");
-  const text = "schemaVersion: 1\nprofile: solo-balanced\nmodels:\n  planner: gpt-5.6-sol-high\n";
-  const merged = parseConfig(mergeSettings(text, { autoPullRequest: true }));
-  assert.equal(merged.git.autoPullRequest, true);
+  const text = [
+    "# Project settings",
+    "schemaVersion: 1",
+    "profile: solo-balanced # Project profile",
+    "git:",
+    "  # The team opens its own PRs",
+    "  autoPullRequest: false",
+    "product:",
+    "  screenLanguage: vi # Project language",
+    "models:",
+    "  planner: gpt-5.6-sol-high # Custom planner",
+    "",
+  ].join("\n");
+  const result = mergeSettings(text, { autoPullRequest: true, autoMerge: false, screenLanguage: "en" });
+  const merged = parseConfig(result);
+  assert.deepEqual(merged.git, { autoPullRequest: false, autoMerge: false });
+  assert.equal(merged.product.screenLanguage, "vi");
+  assert.equal(merged.profile, "solo-balanced");
   assert.deepEqual(merged.models, { ...DEFAULT_MODELS, planner: "gpt-5.6-sol-high" });
+  for (const comment of ["Project settings", "Project profile", "The team opens its own PRs", "Project language", "Custom planner"]) {
+    assert.ok(result.includes(`# ${comment}`), comment);
+  }
 });
 
 test("[unit] AD-3 upgrade of a yaml that has planner but no advisor adds advisor and keeps planner", async () => {
@@ -308,7 +452,7 @@ test("[unit] AD-3 upgrade of a yaml that has planner but no advisor adds advisor
   assert.equal(models.planner, "gpt-5.6-sol-high");
 });
 
-test("[integration] WP-8 upgrade replaces Tito surfaces and keeps outside text", () => {
+test("[integration] WP-8 / UP-01 upgrade replaces Tito surfaces and keeps outside text byte for byte", () => {
   const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
   try {
     mkdirSync(join(root, ".cursor/agents"), { recursive: true });
@@ -320,8 +464,8 @@ test("[integration] WP-8 upgrade replaces Tito surfaces and keeps outside text",
     );
     writeFileSync(join(root, ".cursor/skills/tito/SKILL.md"), "old tito skill\n");
     writeFileSync(join(root, ".cursor/skills/project-skill/SKILL.md"), "consumer skill\n");
-    const above = "Project notes stay.\n";
-    const below = "\nMore project notes.\n";
+    const above = "\r\nProject notes stay.  \r\n\t\r\n";
+    const below = "  \r\nMore project notes.\n\t \n";
     writeFileSync(
       join(root, "AGENTS.md"),
       `${above}<!-- tito:bootstrap start -->\nOld Tito text.\n<!-- tito:bootstrap end -->${below}`,
@@ -359,18 +503,39 @@ test("[integration] WP-8 upgrade replaces Tito surfaces and keeps outside text",
 
     const appendRoot = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
     try {
-      const notes = "Project notes with no Tito heading.\n";
+      const notes = "\nProject notes with no Tito heading.  \n\n```sh\nnpm test\n```\n \t\n";
       writeFileSync(join(appendRoot, "AGENTS.md"), notes);
       applyUpgrade(appendRoot, planUpgrade(appendRoot, titoOwnedFiles()));
       const appended = readFileSync(join(appendRoot, "AGENTS.md"), "utf8");
       const marker = appended.indexOf("<!-- tito:bootstrap start -->");
-      assert.equal(appended.includes(notes.trimEnd()), true);
-      assert.ok(marker > appended.indexOf(notes.trimEnd()));
+      assert.equal(appended.startsWith(notes), true);
+      assert.ok(marker >= notes.length);
       assert.equal(notes.includes("# Tito bootstrap"), false);
       assert.equal(notes.includes("<!-- tito:bootstrap"), false);
+      const repeat = planUpgrade(appendRoot, titoOwnedFiles());
+      assert.equal(repeat.find((file) => file.path === "AGENTS.md")?.action, "keep");
     } finally {
       rmSync(appendRoot, { recursive: true, force: true });
     }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("[integration] UP-04 repeating a successful upgrade keeps every file unchanged", () => {
+  const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+  try {
+    writeFileSync(join(root, "AGENTS.md"), `Project notes.\n\n${oldBootstrap}\nMore notes.\n`);
+    writeFileSync(join(root, "tito.yaml"), "# Helpful comment\nschemaVersion: 1\nprofile: solo-balanced\n");
+    const first = upgradeFilesOnly(root);
+    assert.equal(first.status, 0, first.stderr);
+    const upgraded = snapshot(root);
+
+    const repeat = upgradeFilesOnly(root);
+
+    assert.equal(repeat.status, 0, repeat.stderr);
+    assert.doesNotMatch(repeat.stdout, /: (?:create|replace|append|conflict)$/m);
+    assert.deepEqual(snapshot(root), upgraded);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -441,7 +606,7 @@ test("[integration] SK-3 init ships references; upgrade replaces an edited one a
   try {
     mkdirSync(join(oldRoot, ".cursor/skills/tito"), { recursive: true });
     writeFileSync(join(oldRoot, ".cursor/skills/tito/SKILL.md"), "old tito skill\n");
-    writeFileSync(join(oldRoot, "AGENTS.md"), "# Tito bootstrap\n\nOld Tito text.\n");
+    writeFileSync(join(oldRoot, "AGENTS.md"), oldBootstrap);
 
     const backfill = spawnSync(
       process.execPath,

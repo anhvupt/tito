@@ -123,3 +123,46 @@ test("[unit] SK-4 shippedSkills throws when a skill file is not UTF-8", async ()
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("[unit] DC-01 the README documents upgrade as a current command", () => {
+  // Arrange
+  const readme = readText("README.md");
+
+  // Act
+  const commands = readme.match(/^## Current commands\n\n```sh\n([\s\S]*?)```/m)?.[1] ?? "";
+
+  // Assert
+  assert.match(commands, /^node dist\/cli\.js upgrade$/m);
+  assert.match(commands, /^node dist\/cli\.js upgrade --confirm$/m);
+  assert.doesNotMatch(readme, /Tito 0\.1|upgrade command,[\s\S]*?remain on the roadmap/i);
+});
+
+test("[unit] DC-01 packet and lifecycle guidance allow concurrency while limiting each plan to one writer", () => {
+  // Arrange
+  const packetsPath = ".cursor/skills/tito/references/packets.md";
+  const lifecyclePath = ".cursor/rules/lifecycle.mdc";
+
+  // Act
+  const packets = readText(packetsPath);
+  const lifecycle = readText(lifecyclePath);
+
+  // Assert
+  assert.match(packets, /Independent read-only slices may run together/);
+  assert.match(packets, /one writer at a time per approved plan/);
+  assert.match(packets, /Writers on different plans may run together within the profile cap/);
+  assert.match(lifecycle, /one active writer per plan/);
+  assert.doesNotMatch(packets, /When two or more slices are independent, send those sub-agents together/);
+});
+
+test("[unit] PC-04 both risk rules describe approved writer batches and preserve the safety floor", () => {
+  const live = readText(".cursor/rules/risk-and-escalation.mdc");
+  const template = readText("templates/cursor/rules/risk-and-escalation.mdc");
+
+  assert.equal(live, template);
+  assert.doesNotMatch(live, /One code-writing agent at a time/);
+  assert.match(live, /One writer per plan and checkout/);
+  assert.match(live, /separate approved independent plans and nonoverlapping paths/);
+  assert.match(live, /Profile caps are defaults.*explicitly exceed.*one batch/);
+  assert.match(live, /Host capacity, reviews, tests, and permissions still apply/);
+  assert.match(live, /Regardless of profile, escalate/);
+});

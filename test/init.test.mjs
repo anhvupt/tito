@@ -333,7 +333,10 @@ test("fresh init keeps the bootstrap within 1,500 tokens and installs scoped rul
   const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
   assert.ok(Math.ceil(agents.length / 4) <= 1500);
   assert.match(agents, /Hola, Tito here!/);
-  assert.match(agents, /always Plan first/);
+  assert.match(agents, /small, local, reversible, low-risk edit/);
+  assert.match(agents, /Delegate in the current checkout/);
+  assert.match(agents, /Use Plan when requested/);
+  assert.doesNotMatch(agents, /any technical choice is always Plan first/);
   assert.match(agents, /check out only after the user accepts/);
   assert.match(agents, /Never approve a pull request/);
   assert.match(agents, /Tito does not code in this chat/);
