@@ -63,7 +63,7 @@ test("[unit] guard fails when commit 1 touches a file outside the test list", as
   }
 });
 
-test("[unit] guard fails when commit 1 changes a test file that is not listed", async () => {
+test("[unit] TF-04 guard fails when commit 1 changes a test file that is not listed", async () => {
   const root = initRepo();
   try {
     write(root, "test/guard.test.mjs", "listed\n");
@@ -88,7 +88,7 @@ test("[unit] guard fails when commit 1 changes a test file that is not listed", 
   }
 });
 
-test("[unit] guard fails when a later commit edits a test file", async () => {
+test("[unit] TF-02 guard fails when a later commit edits a test file", async () => {
   const { guardTestFirst } = await import("../dist/core/test-first.js");
   for (const file of ["test/guard.test.mjs", "src/widget.test.ts", "src/widget.spec.ts"]) {
     const root = initRepo();
@@ -111,6 +111,108 @@ test("[unit] guard fails when a later commit edits a test file", async () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }
+});
+
+test("[integration] TF-02 a later commit cannot edit a declared custom test path", () => {
+  const root = initRepo();
+  try {
+    const file = "checks/regression.mjs";
+    write(root, file, "one\n");
+    commit(root, [file], "commit 1");
+    write(root, file, "two\n");
+    const second = commit(root, [file], "commit 2");
+    const run = runCli(["guard", "test-first", "--base", "main", "--root", root, "--test", file]);
+    assert.equal(run.status, 1);
+    assert.equal(run.stderr, "");
+    assert.equal(run.stdout, [
+      "ok: false",
+      "retry: false",
+      `file: ${file}`,
+      `commit: ${second}`,
+      `message: Commit 2 changes test file ${file}.`,
+      "",
+    ].join("\n"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("[integration] TF-02 renaming a declared custom test path counts as a test edit", () => {
+  const root = initRepo();
+  try {
+    const file = "checks/regression.mjs";
+    git(root, ["config", "diff.renames", "true"]);
+    write(root, file, "one\n");
+    commit(root, [file], "commit 1");
+    git(root, ["mv", file, "checks/renamed.mjs"]);
+    git(root, ["commit", "-m", "commit 2"]);
+    const second = git(root, ["rev-parse", "HEAD"]);
+    const run = runCli(["guard", "test-first", "--base", "main", "--root", root, "--test", file]);
+    assert.equal(run.status, 1);
+    assert.equal(run.stderr, "");
+    assert.equal(run.stdout, [
+      "ok: false",
+      "retry: false",
+      `file: ${file}`,
+      `commit: ${second}`,
+      `message: Commit 2 changes test file ${file}.`,
+      "",
+    ].join("\n"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("[integration] TF-04 the guard escapes control characters in CLI report fields", {
+  skip: process.platform === "win32",
+}, () => {
+  const root = initRepo();
+  try {
+    const file = "checks/line\r\nbreak.mjs";
+    write(root, file, "one\n");
+    const first = commit(root, [file], "commit 1");
+    const run = runCli([
+      "guard", "test-first", "--base", "main", "--root", root, "--test", "test/approved.test.mjs",
+    ]);
+    assert.equal(run.status, 1);
+    assert.equal(run.stderr, "");
+    const escaped = "checks/line\\r\\nbreak.mjs";
+    assert.equal(run.stdout, [
+      "ok: false",
+      "retry: false",
+      `file: ${escaped}`,
+      `commit: ${first}`,
+      `message: Commit 1 changes ${escaped}, which is outside the listed test files.`,
+      "",
+    ].join("\n"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("[integration] TF-03 the first commit must change an approved test path", () => {
+  const root = initRepo();
+  try {
+    git(root, ["commit", "--allow-empty", "-m", "empty commit 1"]);
+    const first = git(root, ["rev-parse", "HEAD"]);
+    write(root, "src/ok.ts", "ok\n");
+    commit(root, ["src/ok.ts"], "commit 2");
+    const run = runCli([
+      "guard", "test-first", "--base", "main", "--root", root, "--test", "test/guard.test.mjs",
+    ]);
+    assert.equal(run.status, 1);
+    assert.equal(run.stderr, "");
+    assert.equal(run.stdout, [
+      "ok: false",
+      "retry: false",
+      "file: (none)",
+      `commit: ${first}`,
+      "message: Commit 1 must change at least one listed test file.",
+      "",
+    ].join("\n"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -170,26 +272,26 @@ test("[integration] tito guard test-first names the offending file and commit", 
   }
 });
 
-test("[integration] tito guard test-first passes a clean slice", () => {
+test("[integration] TF-01 guards consecutive slices on one branch using each slice's baseline", () => {
   const root = initRepo();
   try {
-    write(root, "test/guard.test.mjs", "test\n");
-    commit(root, ["test/guard.test.mjs"], "commit 1");
-    write(root, "src/ok.ts", "ok\n");
-    commit(root, ["src/ok.ts"], "commit 2");
-    const run = runCli([
-      "guard",
-      "test-first",
-      "--base",
-      "main",
-      "--root",
-      root,
-      "--test",
-      "test/guard.test.mjs",
-    ]);
-    assert.equal(run.status, 0);
-    assert.equal(run.stderr, "");
-    assert.equal(run.stdout, "ok: true\nretry: false\n");
+    let base = git(root, ["rev-parse", "HEAD"]);
+    for (const [testPath, source] of [
+      ["test/first.test.mjs", "src/first.ts"],
+      ["checks/kiểm thử.mjs", "src/second.ts"],
+    ]) {
+      write(root, testPath, "test\n");
+      commit(root, [testPath], "test commit");
+      write(root, source, "ok\n");
+      const sliceEnd = commit(root, [source], "code commit");
+      const run = runCli([
+        "guard", "test-first", "--base", base, "--root", root, "--test", testPath,
+      ]);
+      assert.equal(run.status, 0, run.stdout);
+      assert.equal(run.stderr, "");
+      assert.equal(run.stdout, "ok: true\nretry: false\n");
+      base = sliceEnd;
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

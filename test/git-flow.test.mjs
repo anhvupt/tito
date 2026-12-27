@@ -142,7 +142,7 @@ test("plan index, Linear, pull requests, and merge stay gated", () => {
     problem: "Branch names had no shared git-flow rules.",
     done: ["Suggest a branch before checkout."],
     reviewFixes: ["Accept dev, develop, main, and master."],
-    checks: ["npm test passed."],
+    checks: ["Focused tests passed."],
     happyPath: ["Suggest the branch.", "Check out after acceptance."],
   });
   assert.equal(
@@ -158,7 +158,7 @@ test("plan index, Linear, pull requests, and merge stay gated", () => {
       "- Accept dev, develop, main, and master.",
       "",
       "## Checks",
-      "- npm test passed.",
+      "- Focused tests passed.",
       "",
       "## Reproduce the happy path",
       "1. Suggest the branch.",
@@ -311,8 +311,14 @@ test("[unit] PR-3 the template, rule, and bootstrap name the happy path and one 
   }
 });
 
-test("[unit] M9 user merge call is allowed without an approval", () => {
-  assert.equal(mergeDecision({ userAskedToMerge: true }).allowed, true);
+test("[unit] M9 / TS-02 a user merge call with verified full results is allowed without PR approval", () => {
+  const result = mergeDecision({
+    userAskedToMerge: true,
+    profile: "client-careful",
+    touchesEscalation: true,
+    checks: FULL_CHECKS,
+  });
+  assert.equal(result.allowed, true);
 });
 
 test("[unit] M10 no merge call and autoMerge false is not allowed", () => {
@@ -322,15 +328,17 @@ test("[unit] M10 no merge call and autoMerge false is not allowed", () => {
   );
 });
 
-test("[unit] M11 autoMerge true with solo-balanced is allowed", () => {
-  assert.equal(
-    mergeDecision({
+test("[unit] M11 / TS-02 autoMerge allows verified solo slices with full results", () => {
+  for (const profile of ["solo-balanced", "solo-fast"]) {
+    const result = mergeDecision({
       userAskedToMerge: false,
       autoMerge: true,
-      profile: "solo-balanced",
-    }).allowed,
-    true,
-  );
+      profile,
+      touchesEscalation: false,
+      checks: FULL_CHECKS,
+    });
+    assert.equal(result.allowed, true, profile);
+  }
 });
 
 test("[unit] M12 autoMerge true with client-careful is not allowed", () => {
@@ -339,6 +347,8 @@ test("[unit] M12 autoMerge true with client-careful is not allowed", () => {
       userAskedToMerge: false,
       autoMerge: true,
       profile: "client-careful",
+      touchesEscalation: false,
+      checks: FULL_CHECKS,
     }).allowed,
     false,
   );
@@ -351,6 +361,7 @@ test("[unit] M13 autoMerge true with touchesEscalation is not allowed", () => {
       autoMerge: true,
       profile: "solo-balanced",
       touchesEscalation: true,
+      checks: FULL_CHECKS,
     }).allowed,
     false,
   );
@@ -371,7 +382,53 @@ const PASSING_CHECKS = {
   tests: true,
   build: true,
   docs: true,
+  testScope: "focused",
 };
+
+const FULL_CHECKS = { ...PASSING_CHECKS, testScope: "full" };
+
+test("[unit] TS-02 both merge paths require full-suite success and the other finisher checks", () => {
+  for (const userAskedToMerge of [true, false]) {
+    const authorized = {
+      userAskedToMerge,
+      autoMerge: !userAskedToMerge,
+      profile: "solo-balanced",
+      touchesEscalation: false,
+    };
+    for (const checks of [
+      undefined,
+      PASSING_CHECKS,
+      { ...FULL_CHECKS, testScope: undefined },
+      { ...FULL_CHECKS, testScope: "unknown" },
+      { ...FULL_CHECKS, tests: undefined },
+      { ...FULL_CHECKS, tests: false },
+      { ...FULL_CHECKS, guard: false },
+      { ...FULL_CHECKS, lint: false },
+      { ...FULL_CHECKS, build: false },
+      { ...FULL_CHECKS, docs: false },
+    ]) {
+      const result = mergeDecision({ ...authorized, checks });
+      assert.equal(result.allowed, false, JSON.stringify({ userAskedToMerge, checks }));
+    }
+  }
+});
+
+test("[unit] autoMerge asks when the profile or risk assessment is unverified", () => {
+  const verified = {
+    userAskedToMerge: false,
+    autoMerge: true,
+    profile: "solo-balanced",
+    touchesEscalation: false,
+    checks: FULL_CHECKS,
+  };
+  for (const override of [
+    { profile: undefined },
+    { profile: "unknown" },
+    { touchesEscalation: undefined },
+  ]) {
+    assert.equal(mergeDecision({ ...verified, ...override }).allowed, false);
+  }
+});
 
 function sliceDescription(reviewFixes = ["Name the offending file."]) {
   return {
@@ -381,7 +438,7 @@ function sliceDescription(reviewFixes = ["Name the offending file."]) {
     checks: [
       "Guard passed.",
       "Lint passed.",
-      "Tests passed.",
+      "Focused tests passed.",
       "Build passed.",
       "Docs passed.",
     ],
@@ -410,7 +467,7 @@ async function finish(input) {
   return finishSlice(input);
 }
 
-test("[unit] the finisher opens one ready-for-review pull request when every check passes", async () => {
+test("[unit] TS-01 the finisher opens a ready-for-review pull request with passing focused tests", async () => {
   const description = sliceDescription([
     "Name the offending file.",
     "Do not push when a check fails.",

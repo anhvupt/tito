@@ -237,26 +237,37 @@ export function pullRequestDescription(input: PullRequestDescriptionInput): stri
   return [...lines, "", PULL_REQUEST_HEADINGS.happyPath, ...steps].join("\n");
 }
 
-export function mergeDecision(input: {
-  userAskedToMerge: boolean;
-  autoMerge?: boolean;
-  profile?: string;
-  touchesEscalation?: boolean;
-}): { readonly allowed: boolean; readonly reason: string } {
-  if (input.userAskedToMerge) {
-    return { allowed: true, reason: "The user called for the merge." };
+export type MergeContext = {
+  readonly autoMerge?: boolean;
+  readonly profile?: string;
+  readonly touchesEscalation?: boolean;
+  readonly checks?: Partial<SliceChecks>;
+};
+
+export function mergeDecision(
+  input: MergeContext & { readonly userAskedToMerge: boolean },
+): { readonly allowed: boolean; readonly reason: string } {
+  const manual = input.userAskedToMerge === true;
+  const automatic =
+    input.autoMerge === true &&
+    (input.profile === "solo-balanced" || input.profile === "solo-fast") &&
+    input.touchesEscalation === false;
+  if (!manual && !automatic) {
+    return { allowed: false, reason: "Wait for the user to call for the merge." };
   }
   if (
-    input.autoMerge === true &&
-    input.profile !== "client-careful" &&
-    input.touchesEscalation !== true
+    input.checks?.testScope !== "full" ||
+    !SLICE_CHECKS.every((check) => input.checks?.[check] === true)
   ) {
     return {
-      allowed: true,
-      reason: "git.autoMerge is the standing merge call.",
+      allowed: false,
+      reason: "Merging requires a passing full test suite, test-first guard, lint, build, and docs checks.",
     };
   }
-  return { allowed: false, reason: "Wait for the user to call for the merge." };
+  return {
+    allowed: true,
+    reason: manual ? "The user called for the merge." : "git.autoMerge is the standing merge call.",
+  };
 }
 
 export function canApprovePullRequest(): false {
@@ -273,6 +284,7 @@ export type SliceChecks = {
   readonly guard: boolean;
   readonly lint: boolean;
   readonly tests: boolean;
+  readonly testScope?: "focused" | "full";
   readonly build: boolean;
   readonly docs: boolean;
 };

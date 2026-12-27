@@ -95,37 +95,38 @@ test("rejects every structural and capability error", () => {
   for (const [code, candidate] of cases) rejects(candidate, code);
 });
 
-test("returns concurrent read-only work and serial approved writer candidates", () => {
-  const candidate = plan([
-    read("requirements"),
-    read("architecture"),
-    write("backend", ["requirements", "architecture"]),
-    write("ops"),
-  ]);
-  const initial = evaluateWorkPlan(
+test("[unit] WP-02 independent readers are ready together while a writer is active", () => {
+  const candidate = plan([read("requirements"), read("architecture"), write("backend")]);
+  const readiness = evaluateWorkPlan(
     candidate,
-    progress({ implementationStates: { backend: "APPROVED", ops: "APPROVED" } }),
+    progress({ implementationStates: { backend: "IMPLEMENTING" } }),
   );
-  assert.deepEqual(initial.readyReadOnly.map(({ id }) => id), [
+  assert.deepEqual(readiness.readyReadOnly.map(({ id }) => id), [
     "requirements",
     "architecture",
   ]);
-  assert.deepEqual(initial.readyWriterCandidates.map(({ id }) => id), ["ops"]);
+});
+
+test("[unit] WP-03 a running writer blocks new writers and an idle plan lists all eligible candidates", () => {
+  const candidate = plan([write("backend"), write("frontend"), write("ops")]);
+  const idle = evaluateWorkPlan(
+    candidate,
+    progress({ implementationStates: { backend: "APPROVED", frontend: "APPROVED" } }),
+  );
+  assert.deepEqual(idle.readyWriterCandidates.map(({ id }) => id), ["backend", "frontend"]);
+  assert.deepEqual(idle.blocked, [{ sliceId: "ops", reasons: ["awaiting-approval"] }]);
 
   const active = evaluateWorkPlan(
     candidate,
-    progress({
-      completedSliceIds: ["requirements", "architecture"],
-      implementationStates: { backend: "IMPLEMENTING", ops: "APPROVED" },
-    }),
+    progress({ implementationStates: { backend: "IMPLEMENTING", frontend: "APPROVED" } }),
   );
   assert.deepEqual(active.readyWriterCandidates, []);
-  assert.deepEqual(active.blocked.find(({ sliceId }) => sliceId === "ops")?.reasons, [
+  assert.deepEqual(active.blocked.find(({ sliceId }) => sliceId === "frontend")?.reasons, [
     "writer-active:backend",
   ]);
 });
 
-test("applies review and profile-specific prerequisite thresholds", () => {
+test("[unit] WP-05 applies review and profile-specific prerequisite thresholds", () => {
   const balanced = plan([
     write("backend"),
     review("backend-review", "backend"),
@@ -180,25 +181,32 @@ test("applies review and profile-specific prerequisite thresholds", () => {
   );
 });
 
-test("slice handoff carries the six bounds and no chat history", async () => {
+test("[unit] TF-05 / TS-01 slice handoff names focused tests, the baseline, and existing bounds", async () => {
   const { buildSliceHandoff } = await import("../dist/core/work-plan.js");
   assert.equal(typeof buildSliceHandoff, "function");
   const history = "CHAT-HISTORY-SECRET the user asked about yesterday";
+  const sliceBase = "e9d30cd486776f02283e28c071e87820fd3b2d0a";
   const text = buildSliceHandoff({
     specPath: ".tito/feedback/lean-pipeline/edit.md",
+    sliceBase,
     targetFiles: ["AGENTS.md", "src/core/init.ts", "src/core/upgrade.ts"],
+    testFiles: ["test/init.test.mjs", "test/upgrade.test.mjs"],
     forbiddenFiles: ["templates/", "src/core/models.ts"],
-    stopCondition: "both commits made and npm test green",
+    stopCondition: "both commits made and focused tests pass",
     skillNames: ["tito-init"],
     chatHistory: history,
   });
+  assert.ok(text.includes(`--base ${sliceBase}`));
   assert.match(text, /\.tito\/feedback\/lean-pipeline\/edit\.md/);
   assert.match(text, /Targets:[\s\S]*AGENTS\.md/);
   assert.match(text, /src\/core\/init\.ts/);
   assert.match(text, /src\/core\/upgrade\.ts/);
   assert.match(text, /Skills: [\s\S]*tito-init/);
   assert.match(text, /Forbidden:[\s\S]*templates\/[\s\S]*src\/core\/models\.ts/);
-  assert.match(text, /Stop: both commits made and npm test green/);
+  assert.match(text, /Stop: both commits made and focused tests pass/);
+  assert.match(text, /Write or update and run only directly relevant tests for this slice\./);
+  assert.match(text, /Focused tests:\ntest\/init\.test\.mjs\ntest\/upgrade\.test\.mjs\n/);
+  assert.doesNotMatch(text, /npm test/);
   assert.match(
     text,
     /Test-first: Commit 1 changes test files only and they fail\. Later commits touch no test file\./,
@@ -206,14 +214,16 @@ test("slice handoff carries the six bounds and no chat history", async () => {
   assert.equal(text.includes(history), false);
   assert.equal(text.includes("CHAT-HISTORY-SECRET"), false);
   assert.ok(Math.ceil(text.length / 4) <= 1200);
-  const empty = buildSliceHandoff({
+  const emptySkills = {
     specPath: "docs/spec.md",
     targetFiles: ["src/core/init.ts"],
+    testFiles: ["test/init.test.mjs"],
     forbiddenFiles: ["AGENTS.md"],
     stopCondition: "stop when tests pass",
     skillNames: [],
     chatHistory: history,
-  });
+  };
+  const empty = buildSliceHandoff({ ...emptySkills, sliceBase });
   assert.match(empty, /Skills: none match/);
   assert.match(empty, /Forbidden:[\s\S]*AGENTS\.md/);
   assert.match(empty, /Stop: stop when tests pass/);
@@ -225,47 +235,22 @@ test("slice handoff carries the six bounds and no chat history", async () => {
   assert.ok(Math.ceil(empty.length / 4) <= 1200);
 });
 
-test("rejects inconsistent progress and multiple active writers", () => {
+test("[unit] WP-01 rejects two active writers in any profile", () => {
+  const writers = [write("a", [], "independent"), write("b", [], "independent")];
+  const reviews = writers.map((slice) => review(`${slice.id}-review`, slice.id));
+  const active = progress({ implementationStates: { a: "IMPLEMENTING", b: "IMPLEMENTING" } });
+  for (const profile of ["client-careful", "solo-balanced", "solo-fast"]) {
+    rejects(plan([...writers, ...reviews], profile), "multiple-active-writers", active);
+  }
+});
+
+test("rejects inconsistent progress", () => {
   const candidate = plan([read("analysis"), write("a"), write("b")]);
   rejects(candidate, "invalid-progress", null);
   rejects(
     candidate,
     "invalid-progress",
     progress({ activeReadOnlySliceIds: ["missing"] }),
-  );
-  evaluateWorkPlan(
-    candidate,
-    progress({ implementationStates: { a: "IMPLEMENTING", b: "IMPLEMENTING" } }),
-  );
-  const overBalanced = Array.from({ length: 7 }, (_, index) => write(`w${index}`));
-  rejects(
-    plan(overBalanced),
-    "multiple-active-writers",
-    progress({
-      implementationStates: Object.fromEntries(
-        overBalanced.map((slice) => [slice.id, "IMPLEMENTING"]),
-      ),
-    }),
-  );
-  const careful = ["a", "b", "c", "d"].map((id) => write(id, [], "independent"));
-  const carefulReviews = careful.map((slice) => review(`${slice.id}-review`, slice.id));
-  evaluateWorkPlan(
-    plan([...careful.slice(0, 3), ...carefulReviews.slice(0, 3)], "client-careful"),
-    progress({
-      implementationStates: { a: "IMPLEMENTING", b: "IMPLEMENTING", c: "IMPLEMENTING" },
-    }),
-  );
-  rejects(
-    plan([...careful, ...carefulReviews], "client-careful"),
-    "invalid-progress",
-    progress({
-      implementationStates: {
-        a: "IMPLEMENTING",
-        b: "IMPLEMENTING",
-        c: "READY_FOR_REVIEW",
-        d: "READY_FOR_REVIEW",
-      },
-    }),
   );
   rejects(
     plan([write("a"), review("review", "a")]),
@@ -293,29 +278,31 @@ test("rejects inconsistent progress and multiple active writers", () => {
     "invalid-progress",
     progress({ implementationStates: { a: "APPROVED_FOR_COMMIT" } }),
   );
-  evaluateWorkPlan(
-    plan([
-      write("a", [], "independent"),
-      review("a-review", "a"),
-      write("b", [], "independent"),
-      review("b-review", "b"),
-    ], "client-careful"),
+});
+
+test("[unit] WP-05 client-careful rejects stacked progress until the prior writer is approved for commit", () => {
+  const candidate = plan([
+    write("a", [], "independent"),
+    review("a-review", "a"),
+    write("b", [], "independent"),
+    review("b-review", "b"),
+  ], "client-careful");
+  for (const state of ["IMPLEMENTING", "READY_FOR_REVIEW"]) {
+    rejects(
+      candidate,
+      "invalid-progress",
+      progress({ implementationStates: { a: "READY_FOR_REVIEW", b: state } }),
+    );
+  }
+  const approved = evaluateWorkPlan(
+    candidate,
     progress({
-      implementationStates: { a: "READY_FOR_REVIEW", b: "IMPLEMENTING" },
+      completedSliceIds: ["a-review"],
+      implementationStates: { a: "APPROVED_FOR_COMMIT", b: "IMPLEMENTING" },
     }),
   );
-  evaluateWorkPlan(
-    plan([
-      write("a", [], "independent"),
-      review("a-review", "a"),
-      write("b", [], "independent"),
-      review("b-review", "b"),
-    ], "client-careful"),
-    progress({
-      implementationStates: {
-        a: "READY_FOR_REVIEW",
-        b: "READY_FOR_REVIEW",
-      },
-    }),
-  );
+  assert.deepEqual(approved.blocked, [{
+    sliceId: "b-review",
+    reasons: ["waiting-for:b:READY_FOR_REVIEW"],
+  }]);
 });

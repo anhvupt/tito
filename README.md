@@ -3,8 +3,8 @@
 **Quiet orchestration. Trusted continuity.**
 
 Tito is a chat-first engineering coordinator for solo builders. You talk to one
-coordinator. Tito confirms what you want, writes the plan as the spec, and
-sends only the approved slice to a sub-agent.
+coordinator. Tito confirms the goal, plans when needed, and delegates the
+authorized work to a sub-agent.
 
 The spec records the decisions and the conventions behind them, the test cases
 you review before they are written, and the docs that must change. Tito is
@@ -15,9 +15,8 @@ specialists, and it updates the docs named in the plan before a pull request.
 
 - **One place to ask:** use ordinary Cursor chat or `/tito` instead of manually
   coordinating several agents.
-- **The right amount of process:** Tito recommends Ask for discovery, Plan for
-  uncertain or critical work, and Agent only for an approved implementation
-  slice.
+- **Routing:** Tito recommends Ask for read-only work, Agent for a qualifying
+  small edit or an approved slice, and Plan for other changes or on request.
 - **Plans that make decisions:** Tito confirms the goal and what is out of
   scope, then asks only the questions that are large; zero is fine.
   `client-careful` still asks for medium decisions. `solo-balanced` and
@@ -66,15 +65,22 @@ mode decides whether it may change anything:
 | Cleanup specialist | — | Remove leftover files |
 | Local startup | — | Start missing local processes; ask before pending migrations. It confirms the branch, pulls with fast-forward only, and asks before touching a dirty tree or a pull that cannot fast-forward. |
 
-Several read-only specialists may work together. Coding sub-agents follow the
-profile cap: `client-careful` 3, `solo-balanced` 6, and `solo-fast` 12. Slices
-of one approved plan run in order on that plan's branch, one writer at a time,
-and land on one pull request. Tito does not code in the chat. Every change,
+Several independent read-only specialists may work together, including while a
+writer is active. Each approved plan allows one active writer at a time on that
+plan's branch and lands on one pull request. When no writer blocks progress,
+Tito lists the approved slices whose prerequisites are met as writer candidates.
+With `client-careful`, each slice must reach `APPROVED_FOR_COMMIT` before the
+next writer starts. A dependent slice also waits for `APPROVED_FOR_COMMIT` when
+its prerequisite requires independent review. Ordinary dependencies in
+`solo-balanced` and `solo-fast` may proceed at `READY_FOR_REVIEW`.
+
+The default writer caps across plans are 3 for `client-careful`, 6 for
+`solo-balanced`, and 12 for `solo-fast`. Delegation counts existing writers on
+other plans toward the cap. Tito does not code in the chat. Every change,
 including a small one, goes to a sub-agent, and Tito returns to the user.
 Before writing an approved slice, Tito lists installed skills, reads only each name and description, and names in the handoff the ones the writer must read.
-Documentation writers stay one at a time. Backend and frontend work can run
-together inside that cap. Docs named in
-the plan are updated, or you waive them, before Tito offers a pull request.
+Documentation writers stay one at a time. Docs named in the plan are updated,
+or you waive them, before Tito offers a pull request.
 After a module is finished, Tito still schedules the tech docs writer and then
 the user docs writer, one at a time, before calling that module done. Skip
 that handoff only when you explicitly waive it for that module. Each specialist carries triggers,
@@ -138,12 +144,30 @@ npx tito upgrade
 npx tito upgrade --confirm
 ```
 
-`--confirm` installs the latest `@anhvupt/tito` and replaces Tito-owned
-agents, skills, those Tito-owned scoped rules, and the Tito section of
-`AGENTS.md`, which includes the stop that shows the test cases before any source edit. Consumer rules, consumer
-agents, and other project skills stay untouched. In a terminal, `tito upgrade --confirm` asks only for settings missing from `tito.yaml`: git base, screen language, tenancy, surfaces, auto-create pull request, and auto-merge. Enter on the auto-create question still stores yes. Enter on the auto-merge question stores no. It does not change a value that is already present, and it does not change the profile. A non-interactive upgrade does not ask. If `tito.yaml` is missing, it skips those questions.
+`--confirm` installs the latest `@anhvupt/tito` and refreshes Tito-owned
+agents, skills, and scoped rules. Consumer rules, agents, and other project
+skills stay untouched. In `AGENTS.md`, it refreshes a bootstrap bounded
+by one unindented `<!-- tito:bootstrap start -->` line and one unindented
+`<!-- tito:bootstrap end -->` line in that order. Text outside those markers
+stays byte for byte. If there are
+no markers and no Tito bootstrap heading, Tito appends its bootstrap after the
+existing text if no code fence is left open at the end. An unbounded Tito bootstrap
+heading or ambiguous markers, including markers inside a fenced code block, are
+conflicts. An existing upgrade
+target that Tito cannot read as a regular UTF-8 file is also a conflict.
+The preview reports each conflict. A confirmed upgrade with any
+conflict exits unsuccessfully before asking for settings, installing the package,
+or writing project files.
 
-`tito init` and `tito upgrade` install Tito's shell and MCP guard hooks in `.cursor/hooks.json`. A missing file is created with both Tito entries. A valid file gets each missing `tito hook` entry appended; other keys stay. An existing Tito entry is left unchanged. Cloud agents do not run beforeMCPExecution. Remove a guard by deleting Tito's entry, or the file if it only has those entries. Invalid JSON is a conflict: `init --confirm` refuses and writes nothing.
+In a terminal, `tito upgrade --confirm` asks only for settings missing from
+`tito.yaml`, including git base, screen language, tenancy, surfaces, auto-create
+pull request, and auto-merge. Enter on the auto-create question stores yes.
+Enter on the auto-merge question stores no. Tito preserves YAML comments, the
+profile, existing settings, and pinned models. It fills missing model roles
+with defaults. Non-interactive upgrades and projects without `tito.yaml` skip
+the settings questions.
+
+`tito init` and `tito upgrade` install Tito's shell and MCP guard hooks in `.cursor/hooks.json`. A missing file is created with both Tito entries. A valid file gets each missing `tito hook` entry appended; other keys stay. An existing Tito entry is left unchanged. Cloud agents do not run beforeMCPExecution. Remove a guard by deleting Tito's entry, or the file if it only has those entries. Invalid JSON is a conflict. Both confirmed operations refuse and write nothing when the hooks file conflicts.
 
 Tito is installed in each project. It is not a required global command.
 An opt-in local admin index (`tito admin add|list|remove|refresh`) can register
@@ -151,30 +175,51 @@ repos under `~/.config/tito/admin/` and store recent commit subjects, dates, and
 touched paths — never diffs. A project `tito.yaml` still overrides any personal
 default. The safety floor cannot be weakened.
 
-## What works today
+## Workflow validation
 
-Tito 0.1 is under active development. The current implementation includes:
+An explicit request for a change can authorize direct Agent routing when Tito
+assesses it as small, local, reversible, and low-risk. Delegate that edit in the
+current checkout. Plan other changes unless the user already approved the
+implementation slice. Follow requests for a plan. Route expanded scope again
+and get fresh authorization for the added work.
+Read-only review stays in Ask and keeps any risk and review requirements.
 
-- strict `tito.yaml` parsing with `client-careful`, `solo-balanced`, and
-  `solo-fast` risk profiles;
-- mandatory escalation for authentication, payments, secrets, production data,
-  destructive database work, privacy, public infrastructure, irreversible
-  actions, and financial invariants;
-- deterministic Ask, Plan, and Agent routing from explicit task facts;
-- an enforced lifecycle from discovery through review and completion;
-- validated dependency-aware work plans with concurrent read-only readiness and
-  one active implementation writer;
-- specialist manifests whose selected mode, not the role name, owns mutation
-  authority;
-- read-only repository inspection for `tito.yaml` and `AGENTS.md`;
-- deterministic dry-run adoption planning that shows create, keep, and conflict
-  decisions without writing files;
-- matching Cursor chat skills for the implemented CLI operations.
+Core helpers validate the plan, progress, and delegation data supplied by their
+caller. `evaluateWorkPlan` checks dependencies and review thresholds, enforces
+one active writer per plan, and returns ready read-only slices and approved
+writer candidates. `validateDelegation` checks specialist modes and applies the
+writer cap to the requested activations plus any existing writer count supplied
+by the caller. Tito has no persistent writer registry.
 
-`tito init --confirm` can write a new `tito.yaml`, a missing `AGENTS.md`, and
-the specialist agent files. It does not overwrite existing files. A lock file,
-upgrade command, BMad adoption, project-agent discovery, and model/cost
-reporting remain on the roadmap.
+The Cursor guidance tells the coordinator when to choose a candidate, launch
+work across plans, and ask for approval. The coordinator tracks active writers
+and follows the approval rules in `AGENTS.md`. `scheduleWriterBatch` proposes
+starts and validates each delegation against the effective limit for that batch.
+
+### Scheduling independent writers
+
+Tito chooses the pace from recent user intent. The latest explicit preference
+wins. A plain “yes” approves work without changing the pace. The coordinator
+passes the resulting pace signal, approved and ready candidates, active writer
+scopes, free host slots, review and focused-test status, and prior warning keys.
+Use stable plan and checkout IDs and consistent repository-relative paths across
+checkouts. Chat history stays out of scheduling state and handoffs.
+
+Fast targets three total writers, including already active writers. Careful
+targets one. Without a pace preference, start at most one new writer per pass
+within the profile default. An explicit positive writer target or instruction to
+skip the default can exceed the profile default
+for this batch, including under `client-careful`. Host capacity still limits new
+starts. A later pace choice replaces the previous one without changing the
+profile or configuration.
+
+Start only authorized, ready, independent work, using separate plans and
+checkouts with nonoverlapping target paths. Use one documentation writer at a
+time. Pending required reviews and missed or failed focused tests pause new
+starts until addressed, even with a pace override. Under `client-careful`,
+defer at the default and suggest waiting or requesting a batch override. Warn
+before launching above the default with an override and review the results
+before starting more work. Report each unchanged condition once.
 
 ## Current commands
 
@@ -185,12 +230,14 @@ node dist/cli.js inspect
 node dist/cli.js inspect --root .
 node dist/cli.js apply --dry-run --profile solo-balanced
 node dist/cli.js init --profile solo-balanced
+node dist/cli.js upgrade
+node dist/cli.js upgrade --confirm
 node dist/cli.js admin add
 node dist/cli.js admin list
 node dist/cli.js admin refresh
 node dist/cli.js admin remove --root /path/to/repo
 node dist/cli.js admin retro --week 2026-W40
-node dist/cli.js guard test-first --base main --test test/example.test.mjs
+node dist/cli.js guard test-first --base "$slice_base" --test test/example.test.mjs
 node dist/cli.js hook before-shell
 node dist/cli.js hook before-mcp
 node dist/cli.js worktree tidy
@@ -208,28 +255,41 @@ specialist agent files. It writes those files only with `--confirm`, and it
 refuses when an existing file would be overwritten. In chat, `/tito-init` runs
 this same command.
 
+`upgrade` previews changes to Tito-owned files and reports conflicts. With a
+conflict-free plan, `--confirm` refreshes those files and installs the latest
+`@anhvupt/tito` in consumer projects.
+
 `admin` is opt-in. `add` registers the current repo (or `--root`), `list` prints
 registered paths, `remove` drops one path, and `refresh` writes local branch plus
 the last 50 commit subjects, dates, and file paths (secrets like `.env` skipped;
 no diffs) for chat and CLI to share.
 
-`worktree tidy` (chat: `/tito-worktree-tidy`) reports each linked worktree as protected, merged-clean, dirty, unmerged, behind, fresh, or missing. It removes a merged clean worktree and its local branch only with `--confirm`. It does not delete remote branches or rebase.
+`worktree tidy` (chat: `/tito-worktree-tidy`) reports each linked worktree as protected, merged-clean, dirty, unmerged, behind, fresh, or missing. It removes a merged clean worktree and its local branch only with `--confirm`, after rechecking that the worktree and branch still qualify. Local Git ancestry can establish that a branch is merged. A squash-merged branch requires a merged pull request from the same repository with the exact branch name, current tip, and selected base, and a merge commit reachable from that local base. Tito keeps the worktree and branch when this evidence is missing or cannot be verified. It does not delete remote branches or rebase.
 
 `retro` builds that week's report from local git and saves `retros/<week>.json`
 and `retros/<week>.md` under the admin root. Review-fix counts, docs-blank, and
 merge duration say unavailable until GitHub data is added.
 
-`guard test-first` checks a slice branch against `--base`. Commit 1 may change
-only the repeated `--test` files. Later commits may not change `test/**`,
-`*.test.*`, or `*.spec.*` files. A failure names the file and the commit.
+Before starting each slice, record its starting commit with
+`slice_base=$(git rev-parse HEAD)` and include that SHA in the handoff. Run
+`guard test-first --base "$slice_base" --test <file>` when the slice is complete,
+before the next slice starts. Repeat `--test` for each approved test path. The
+first commit must change at least one of those paths and may change only those
+paths. Later commits must leave those paths and all `test/**`, `*.test.*`, and
+`*.spec.*` files untouched. A guard failure names the file, if any, and the
+commit. Run the approved tests separately to verify that they fail before
+implementation.
 
 `hook before-shell` is machine-only (no chat skill). It reads Cursor
 beforeShellExecution JSON on stdin and writes `{permission: allow|ask|deny}` to
 stdout, then exits 0. Invalid input fails open with allow. It asks before
-base-branch pushes and merges, force-pushes, `gh pr merge` (unless
-`git.autoMerge` is true), and `npm publish`. It denies `gh pr review --approve`.
-`hook before-mcp` is the same contract for beforeMCPExecution; cloud agents do
-not run that hook.
+base-branch pushes and merges, force-pushes, `gh pr merge`, and `npm publish`.
+It denies `gh pr review --approve`. `hook before-mcp` uses the same merge policy
+for `merge_pull_request` in beforeMCPExecution. Cloud agents do not run that
+hook. The hook commands can read `git.autoMerge` and the profile from `tito.yaml`.
+They ask before a pull request merge even with `git.autoMerge: true` because
+they receive no trusted risk assessment or check results. Fields supplied in
+hook stdin cannot grant merge permission or supply that evidence.
 
 ## How work moves
 
@@ -241,9 +301,16 @@ Work follows clarify, then domain, then the spec doc, then failing tests, then c
 
 Six working principles guide that path: research, then judge; fixed floor, flexible tools; adopt before building; business before tech; clarify, domain, document, test, then code; and it depends, so show it.
 
-A small, obvious change can move from discovery directly to an explicitly
-approved slice. Review feedback can return an in-scope slice to implementation.
+A qualifying small edit request supplies bounded approval for the
+`DISCOVERY` → `APPROVED` transition. Review feedback can return an in-scope
+slice to implementation.
 Other lifecycle skips are rejected.
+
+For a small edit or an ordinary implementation slice, write or update and run
+only directly relevant tests. The implementation handoff lists their paths.
+Passing focused tests count toward slice completion and opening the pull
+request. Run the full suite only immediately before merging a pull request
+into a base branch, for either a user-requested merge or auto-merge.
 
 ## Git flow
 
@@ -262,7 +329,7 @@ git:
 
 `git.autoPullRequest` is an optional boolean. Missing it is valid. A non-boolean value is rejected. Storing it does not open a pull request.
 
-`git.autoMerge` is an optional boolean. Missing it is valid and means off. A non-boolean value is rejected. `true` is the user's standing merge call. Storing it does not merge a pull request.
+`git.autoMerge` is an optional boolean. Missing it is valid and means off. A non-boolean value is rejected. `true` is the user's standing merge call for `solo-balanced` and `solo-fast` when Tito has verified that the slice needs no mandatory escalation. A merge still requires all pre-merge checks, including a passing full test suite. Storing the setting does not merge a pull request.
 
 `product.screenLanguage` is optional and accepts only `vi` or `en`. A missing product block is valid. A missing `screenLanguage` is valid. Unknown product fields are rejected. `product.tenancy` is optional (`single` or `multi`). `product.surfaces` is an optional list of `{ id }` entries. Missing `tenancy` and missing `surfaces` stay valid.
 
@@ -294,11 +361,15 @@ models:
 - When `screenLanguage` is missing and the screen language is unclear, Tito asks once. One obvious reading continues without a question.
 - Globalized apps store timestamps in UTC and show them in the user's timezone. There is no switch to turn that off.
 
-A commit subject is `<type>: <sentence>`. The type is the same token as the branch type: `feat`, `fix`, `hot-fix`, `chores`, `refactor`, or `debug`. Examples: `feat: add commit message rule`, `fix: reject a duplicate surface id`, `chores: record the commit prefix rule`, and `hot-fix: stop a bad release build`. The words after the colon are one finished sentence of at most 70 words. The type is not counted in those 70 words. The body is a separate description. When you review a plan, Tito saves that plan and your edit as separate files under `.tito/feedback/<slug>/`. `review.md` starts with front matter `outcome: accepted | edited | expanded`. Tito indexes only the plan name. The plan body stays in Cursor's plan file. After an approved slice is coded, every review fix goes into one plan named `review/<slug>` on the same branch. Tito asks before opening a pull request only after that plan is coded, or when you accept the code with no changes. The pull request description has Problem, What changed, Review fixes, and Checks within 2 to 50 lines, plus a required fifth section, `## Reproduce the happy path`, of numbered steps. One approved plan uses one branch and one pull request. The pull request opens after slice 1. Later slices land on that open pull request. The user is told it is ready after the last slice, when the description matches the finished behavior. Wait between slices only for `client-careful` or mandatory escalation. When the user comments on an open pull request, Tito updates that pull request's description in the same turn and keeps the happy path. Review fixes lists every comment, including the earlier ones. A thread reply does not replace that update. Init creates `.github/pull_request_template.md` from Tito's template when it is missing. Upgrade replaces that file with Tito's template. Tito never approves a pull request. Tito merges a slice pull request into a base branch only via `gh pr merge --squash`, on your merge call or `git.autoMerge: true`, after the finisher re-runs the test-first guard, tests, build, and docs gate. An approval is not required. When auto-merge is on, Tito still waits when the profile is `client-careful` or the slice touches mandatory escalation (authentication, payments, secrets, migrations, production data, infrastructure). Finishing a slice leaves the branch as it is. After a pull request is merged, Tito asks before the next slice. Tito switches back to the base branch only when you say so clearly. Tito pushes directly to the base branch only when you clearly instruct that push.
+A commit subject is `<type>: <sentence>`. The type is the same token as the branch type: `feat`, `fix`, `hot-fix`, `chores`, `refactor`, or `debug`. Examples: `feat: add commit message rule`, `fix: reject a duplicate surface id`, `chores: record the commit prefix rule`, and `hot-fix: stop a bad release build`. The words after the colon are one finished sentence of at most 70 words. The type is not counted in those 70 words. The body is a separate description. When you review a plan, Tito saves that plan and your edit as separate files under `.tito/feedback/<slug>/`. `review.md` starts with front matter `outcome: accepted | edited | expanded`. Tito indexes only the plan name. The plan body stays in Cursor's plan file. After an approved slice is coded, every review fix goes into one plan named `review/<slug>` on the same branch. Tito asks before opening a pull request only after that plan is coded, or when you accept the code with no changes. The pull request description has Problem, What changed, Review fixes, and Checks within 2 to 50 lines, plus a required fifth section, `## Reproduce the happy path`, of numbered steps. One approved plan uses one branch and one pull request. The pull request opens after slice 1. Later slices land on that open pull request. The user is told it is ready after the last slice, when the description matches the finished behavior. Wait between slices only for `client-careful` or mandatory escalation. When the user comments on an open pull request, Tito updates that pull request's description in the same turn and keeps the happy path. Review fixes lists every comment, including the earlier ones. A thread reply does not replace that update. Init creates `.github/pull_request_template.md` from Tito's template when it is missing. Upgrade replaces that file with Tito's template. Tito never approves a pull request. Tito merges a slice pull request into a base branch only via `gh pr merge --squash`, on your merge call or `git.autoMerge: true`. Immediately before either merge, the finisher verifies the full test suite, test-first guard, lint, build, and docs. Pull request approval is optional. When auto-merge is on, Tito still waits when the profile is `client-careful` or the slice touches mandatory escalation (authentication, payments, secrets, migrations, production data, infrastructure). Finishing a slice leaves the branch as it is. After a pull request is merged, Tito runs `tito worktree tidy` report-only and asks before the next slice. Tito switches back to the base branch only when you say so clearly. Tito pushes directly to the base branch only when you clearly instruct that push.
 
 ## Cost
 
-Real token usage is measured only by the opt-in `npm run eval:usage` script; file-size budgets in `npm test` stay estimates.
+Command prompt budgets estimate the always-on context plus the invoked skill.
+The budget checks use one estimated token per four characters, rounded up for
+each file. The default command budget is 2,500 estimated tokens. The two
+Vietnamese copy skills have separate ceilings. Actual token usage is measured
+by the opt-in `npm run eval:usage` script.
 
 ## Development
 
@@ -310,8 +381,11 @@ Requirements:
 ```sh
 npm install
 npm run build
-npm test
+node --test test/work-plan.test.mjs
 ```
+
+Use the test files directly relevant to your change. Run `npm test` only
+immediately before a pull request merge into a base branch.
 
 `npm run eval:usage` spends Cursor tokens. It needs `CURSOR_API_KEY` and Node.js 22.13 or newer. It is not part of `npm test`. Pass `--record` to write `evals/usage-baseline.json`.
 

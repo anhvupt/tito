@@ -9,14 +9,11 @@ metadata:
 
 # Vietnamese landing-page copy (vi-VN)
 
-Vietnamese is a low-resource language for LLMs. Left unguided, output defaults to
-English-calqued translationese: fluent-sounding but obviously machine-written. It picks the
-wrong pronoun, translates CTAs word-for-word, writes illegal advertising superlatives, and
-formats currency the American way. Every rule below exists to stop a specific, observed defect.
+Avoid English calques in Vietnamese landing pages and UI copy.
 
-## Step 1 — Pick the register before writing a single word
+## Step 1 — Choose the register
 
-Vietnamese has **no neutral "you."** The pronoun is the first decision, not a detail.
+Choose how to address the reader before drafting. Vietnamese has **no neutral "you."**
 
 | Audience | Address the reader as | Vocabulary |
 |---|---|---|
@@ -26,9 +23,8 @@ Vietnamese has **no neutral "you."** The pronoun is the first decision, not a de
 | SaaS, tech, e-commerce, youth brands | `bạn` | Thuần Việt, terse |
 | Policy, terms, descriptive prose (never direct address) | `khách hàng` | Neutral 3rd person |
 
-If the brief does not say, infer from the product. A căn hộ cao cấp page is `quý khách`.
-A developer tool is `bạn`. **Never mix two registers in one page** — that is the single most
-visible amateur tell.
+If the brief leaves the register open, infer it from the product. A luxury apartment page
+uses `quý khách`. A developer tool uses `bạn`. **Use one register per page.**
 
 Full pronoun matrix, including the registers the other Vietnamese skills use:
 **[references/register-matrix.md](references/register-matrix.md)**. The Hán-Việt vs thuần Việt

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { RISK_PROFILES } from "../dist/core/profiles.js";
 import { compiledCursorAgents, compileCursorAgent, cursorAgentPath } from "../dist/core/agents.js";
 import {
   DelegationError,
@@ -16,9 +17,9 @@ function activation(specialistId, modeId, purpose = "Bounded purpose") {
   return { specialistId, modeId, purpose };
 }
 
-function rejects(activations, phase, code, maxWriters) {
+function rejects(activations, phase, code, maxWriters, existingWriters) {
   assert.throws(
-    () => validateDelegation(activations, phase, maxWriters),
+    () => validateDelegation(activations, phase, maxWriters, existingWriters),
     (error) => {
       assert.ok(error instanceof DelegationError);
       assert.equal(error.code, code);
@@ -127,6 +128,29 @@ test("delegation follows the selected specialist mode", () => {
   );
   rejects([activation("tito", "scout")], "discovery", "root-recursion");
   rejects([activation("designer", "plan")], "planning", "unknown-specialist");
+});
+
+test("[unit] WP-04 delegation counts active writers across plans toward each profile cap", () => {
+  const writer = activation("backend-engineer", "implement");
+  const adviser = activation("erp-specialist", "advise");
+  for (const [profile, cap] of [["client-careful", 3], ["solo-balanced", 6], ["solo-fast", 12]]) {
+    const { maxWriters } = RISK_PROFILES[profile];
+    assert.equal(maxWriters, cap);
+    const atLimit = validateDelegation([writer, adviser], "implementation", maxWriters, cap - 1);
+    assert.deepEqual(atLimit.mutators.map(({ specialistId }) => specialistId), [writer.specialistId]);
+    assert.deepEqual(atLimit.advisers.map(({ specialistId }) => specialistId), [adviser.specialistId]);
+    const readOnly = validateDelegation([adviser], "implementation", maxWriters, cap);
+    assert.equal(readOnly.mutator, null);
+    assert.equal(readOnly.advisers.length, 1);
+    rejects([writer], "implementation", "multiple-mutators", maxWriters, cap);
+  }
+});
+
+test("[unit] WP-04 rejects invalid existing writer counts", () => {
+  const writer = activation("backend-engineer", "implement");
+  for (const count of [-1, 0.5, NaN, Infinity]) {
+    rejects([writer], "implementation", "invalid-writer-count", 3, count);
+  }
 });
 
 test("a finished module schedules documentation writers one at a time", () => {

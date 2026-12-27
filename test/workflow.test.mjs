@@ -65,59 +65,109 @@ function route(overrides) {
   return recommendMode({ ...facts, ...overrides });
 }
 
-test("mode routing follows explicit facts and escalation", () => {
+test("[unit] RT-01 a positively assessed small local edit routes directly to Agent", () => {
+  // Arrange
+  const request = { intent: "change", smallLocalReversible: true };
+
+  // Act
+  const result = route(request);
+
+  // Assert
+  assert.deepEqual(result, {
+    mode: "Agent",
+    reasonCodes: ["small-local-reversible-change"],
+    carefulHandling: false,
+    independentReview: false,
+  });
+  assert.equal(transitionLifecycle("DISCOVERY", "APPROVED", small), "APPROVED");
+});
+
+test("[unit] RT-02 changes default to Plan and planning facts block the direct path", () => {
+  // Arrange
+  const change = { intent: "change" };
+  const direct = { ...change, smallLocalReversible: true };
+
+  // Act / Assert
+  assert.deepEqual(route(change), {
+    mode: "Plan",
+    reasonCodes: ["change-needs-approval"],
+    carefulHandling: false,
+    independentReview: false,
+  });
+  const planningFacts = [
+    "ambiguous", "multiModule", "architectureChange", "requiresSlicing",
+    "newCommand", "newWriteBehavior", "publicContract", "newDependency", "planRequested",
+  ];
+  for (const key of planningFacts) {
+    const result = route({ ...direct, [key]: true });
+    assert.equal(result.mode, "Plan", key);
+    assert.deepEqual(result.reasonCodes, ["planning-required"], key);
+    assert.equal(result.independentReview, key === "architectureChange", key);
+    assert.equal(result.carefulHandling, false, key);
+  }
+  const criticalFacts = ["migration", "securitySensitive", "accountingInvariant", "highRisk"];
+  for (const key of criticalFacts) {
+    const result = route({ ...direct, [key]: true });
+    assert.equal(result.mode, "Plan", key);
+    assert.deepEqual(result.reasonCodes, ["critical-work"], key);
+    assert.equal(result.carefulHandling, true, key);
+    assert.equal(result.independentReview, true, key);
+  }
+  assert.deepEqual(route({ ...direct, escalationTopics: ["secrets"] }), {
+    mode: "Plan",
+    reasonCodes: ["mandatory-escalation"],
+    carefulHandling: true,
+    independentReview: true,
+  });
+});
+
+test("[unit] RT-02 approved slices stay in Agent unless the user asks for a plan", () => {
+  // Arrange
+  const approved = {
+    intent: "change",
+    requiresSlicing: true,
+    securitySensitive: true,
+    escalationTopics: ["payments"],
+    approvedImplementationSlice: true,
+  };
+
+  // Act / Assert
+  assert.deepEqual(route(approved), {
+    mode: "Agent",
+    reasonCodes: [
+      "approved-implementation-slice",
+      "mandatory-escalation",
+      "critical-work",
+      "planning-required",
+    ],
+    carefulHandling: true,
+    independentReview: true,
+  });
+  assert.equal(route({ ...approved, planRequested: true }).mode, "Plan");
+});
+
+test("[unit] RT-03 read-only work stays in Ask and preserves risk and review flags", () => {
+  // Arrange
+  const review = {
+    approvedImplementationSlice: true,
+    smallLocalReversible: true,
+    architectureChange: true,
+    securitySensitive: true,
+    escalationTopics: ["secrets"],
+  };
+
+  // Act / Assert
   assert.deepEqual(route({}), {
     mode: "Ask",
     reasonCodes: ["read-only-discovery"],
     carefulHandling: false,
     independentReview: false,
   });
-  assert.deepEqual(route({ intent: "change" }).reasonCodes, ["change-needs-approval"]);
-
-  for (const key of ["ambiguous", "multiModule", "requiresSlicing"]) {
-    const result = route({ [key]: true });
-    assert.equal(result.mode, "Plan");
-    assert.deepEqual(result.reasonCodes, ["planning-required"]);
-    assert.equal(result.independentReview, false);
-  }
-  const architecture = route({ architectureChange: true });
-  assert.equal(architecture.mode, "Plan");
-  assert.equal(architecture.independentReview, true);
-  assert.equal(architecture.carefulHandling, false);
-
-  for (const key of ["migration", "securitySensitive", "accountingInvariant"]) {
-    const result = route({ [key]: true });
-    assert.equal(result.mode, "Plan");
-    assert.deepEqual(result.reasonCodes, ["critical-work"]);
-    assert.equal(result.carefulHandling, true);
-    assert.equal(result.independentReview, true);
-  }
-
-  const escalated = route({ escalationTopics: ["secrets"] });
-  assert.equal(escalated.mode, "Plan");
-  assert.deepEqual(escalated.reasonCodes, ["mandatory-escalation"]);
-  assert.equal(escalated.carefulHandling, true);
-  assert.equal(escalated.independentReview, true);
-
-  assert.deepEqual(
-    route({
-      intent: "change",
-      ambiguous: true,
-      securitySensitive: true,
-      escalationTopics: ["payments"],
-      approvedImplementationSlice: true,
-    }),
-    {
-      mode: "Agent",
-      reasonCodes: [
-        "approved-implementation-slice",
-        "mandatory-escalation",
-        "critical-work",
-        "planning-required",
-      ],
-      carefulHandling: true,
-      independentReview: true,
-    },
-  );
-  assert.equal(route({ approvedImplementationSlice: true }).mode, "Agent");
+  const result = route(review);
+  assert.equal(result.mode, "Ask");
+  assert.equal(result.carefulHandling, true);
+  assert.equal(result.independentReview, true);
+  assert.ok(result.reasonCodes.includes("read-only-discovery"));
+  assert.ok(result.reasonCodes.includes("mandatory-escalation"));
+  assert.equal(route({ planRequested: true }).mode, "Ask");
 });

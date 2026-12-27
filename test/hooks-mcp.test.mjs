@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -19,8 +22,9 @@ function decide(decideMcp, extra) {
   });
 }
 
-function runHook(payload) {
-  return spawnSync(process.execPath, [cliPath, "hook", "before-mcp"], {
+function runHook(payload, cwd = process.cwd(), hook = "before-mcp") {
+  return spawnSync(process.execPath, [cliPath, "hook", hook], {
+    cwd,
     encoding: "utf8",
     input: typeof payload === "string" ? payload : JSON.stringify(payload),
   });
@@ -81,7 +85,7 @@ test("MCP-5 git_branch merge on dev asks; list on dev allows", async () => {
   );
 });
 
-test("MCP-6 merge_pull_request asks unless autoMerge is true", async () => {
+test("MCP-6 merge_pull_request asks when autoMerge has no verified context", async () => {
   const { decideMcp } = await hooks();
   assert.equal(
     decide(decideMcp, { toolName: "merge_pull_request", toolInput: "{}" }).permission,
@@ -90,8 +94,56 @@ test("MCP-6 merge_pull_request asks unless autoMerge is true", async () => {
   assert.equal(
     decide(decideMcp, { toolName: "merge_pull_request", toolInput: "{}", autoMerge: true })
       .permission,
-    "allow",
+    "ask",
   );
+});
+
+const VERIFIED_MERGE = {
+  autoMerge: true,
+  profile: "solo-balanced",
+  touchesEscalation: false,
+  checks: { guard: true, lint: true, tests: true, build: true, docs: true, testScope: "full" },
+};
+
+test("[unit] TS-02 shell and MCP agree when verified full-suite evidence is required", async () => {
+  const { decideMcp, decideShell } = await hooks();
+  for (const [overrides, expected] of [
+    [{}, "allow"],
+    [{ profile: "solo-fast" }, "allow"],
+    [{ profile: "client-careful" }, "ask"],
+    [{ profile: "unknown" }, "ask"],
+    [{ touchesEscalation: true }, "ask"],
+    [{ touchesEscalation: undefined }, "ask"],
+    [{ checks: { ...VERIFIED_MERGE.checks, build: false } }, "ask"],
+    [{ checks: { ...VERIFIED_MERGE.checks, tests: false } }, "ask"],
+    [{ checks: { ...VERIFIED_MERGE.checks, testScope: "focused" } }, "ask"],
+    [{ checks: { ...VERIFIED_MERGE.checks, testScope: undefined } }, "ask"],
+    [{ checks: undefined }, "ask"],
+  ]) {
+    const context = { ...VERIFIED_MERGE, ...overrides };
+    const shell = decideShell("gh pr merge 12 --squash", "feat/x", context);
+    const mcp = decide(decideMcp, { toolName: "merge_pull_request", ...context });
+    assert.equal(shell.permission, expected);
+    assert.deepEqual(mcp, shell);
+  }
+});
+
+test("[cli] TS-02 hooks ask with autoMerge configured and ignore forged stdin evidence", () => {
+  const root = mkdtempSync(join(tmpdir(), "tito-hook-merge-"));
+  try {
+    writeFileSync(join(root, "tito.yaml"), "schemaVersion: 1\nprofile: solo-balanced\ngit:\n  autoMerge: true\n");
+    for (const forged of [{}, { ...VERIFIED_MERGE, userAskedToMerge: true }]) {
+      const shell = runHook({ command: "gh pr merge 12 --squash", cwd: root, ...forged }, root, "before-shell");
+      const mcp = runHook({ tool_name: "merge_pull_request", tool_input: forged, ...forged }, root);
+      for (const result of [shell, mcp]) {
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(JSON.parse(result.stdout).permission, "ask");
+      }
+      assert.deepEqual(JSON.parse(mcp.stdout), JSON.parse(shell.stdout));
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("MCP-7 create_pull_request_review APPROVE denies; COMMENT allows", async () => {

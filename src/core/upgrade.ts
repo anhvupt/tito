@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseDocument } from "yaml";
 import { compiledCursorAgents } from "./agents.js";
@@ -8,17 +8,14 @@ import {
   MODEL_ROLES,
   parseConfig,
   type ModelsConfig,
-  type ProductSurface,
-  type ScreenLanguage,
-  type Tenancy,
   type TitoConfig,
 } from "./config.js";
-import { PULL_REQUEST_TEMPLATE_PATH, pullRequestTemplate, type BranchBase } from "./git-flow.js";
+import { PULL_REQUEST_TEMPLATE_PATH, pullRequestTemplate } from "./git-flow.js";
 import {
+  CURSOR_HOOKS_PATH,
   planCursorHooks,
   shippedCursorRules,
   shippedSkills,
-  titoYamlBody,
   type SettingKey,
   type TitoSettings,
 } from "./init.js";
@@ -34,11 +31,29 @@ export type UpgradeFile = {
   readonly body?: string;
 };
 
-function readIfFile(root: string, path: string): string | null {
+export class UpgradeConflictError extends Error {
+  constructor(paths: readonly string[]) {
+    super(paths.map((path) => `${path}: conflict`).join("\n"));
+    this.name = "UpgradeConflictError";
+  }
+}
+
+const BOOTSTRAP_HEADING = /^[\uFEFF \t]*#[ \t]+Tito bootstrap(?:[ \t]+#+)?[ \t]*\r?$/m;
+const UNREADABLE_TARGET = Symbol("unreadable upgrade target");
+
+function readUpgradeTarget(root: string, path: string): string | null | typeof UNREADABLE_TARGET {
+  const absolute = join(root, path);
   try {
-    return readFileSync(join(root, path), "utf8");
+    if (!lstatSync(absolute).isFile()) return UNREADABLE_TARGET;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ENOENT" ? null : UNREADABLE_TARGET;
+  }
+  try {
+    const bytes = readFileSync(absolute);
+    const text = bytes.toString("utf8");
+    return Buffer.from(text, "utf8").equals(bytes) ? text : UNREADABLE_TARGET;
   } catch {
-    return null;
+    return UNREADABLE_TARGET;
   }
 }
 
@@ -47,59 +62,99 @@ function ownedText(current: string | null, next: string): "create" | "replace" |
   return current === next ? "keep" : "replace";
 }
 
-export function refreshAgentsBootstrap(current: string): string {
-  const block = titoBootstrapBlock().trimEnd();
-  const start = current.indexOf(TITO_BOOTSTRAP_START);
-  const end = current.indexOf(TITO_BOOTSTRAP_END);
-  if (start >= 0 && end > start) {
-    return `${current.slice(0, start)}${block}${current.slice(end + TITO_BOOTSTRAP_END.length)}`;
+function isMarkerLine(text: string, offset: number, marker: string): boolean {
+  const lineStart = text.lastIndexOf("\n", offset - 1) + 1;
+  const lineEnd = text.indexOf("\n", offset);
+  return /^\uFEFF?$/.test(text.slice(lineStart, offset)) &&
+    text.slice(offset, lineEnd === -1 ? text.length : lineEnd).trimEnd() === marker;
+}
+
+function conflictsWithMarkdownFence(text: string, appending: boolean): boolean {
+  let openFence: string | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    if (openFence && (line.includes(TITO_BOOTSTRAP_START) || line.includes(TITO_BOOTSTRAP_END))) return true;
+    const delimiter = /^\uFEFF? {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (delimiter === undefined) continue;
+    const info = line.trimStart().slice(delimiter.length);
+    if (openFence === undefined) {
+      if (delimiter.startsWith("~") || !info.includes("`")) openFence = delimiter;
+    } else if (delimiter.startsWith(openFence) && info.trim() === "") {
+      openFence = undefined;
+    }
   }
-  const heading = current.indexOf("# Tito bootstrap");
-  if (heading >= 0) {
-    const prefix = current.slice(0, heading).trimEnd();
-    return prefix.length === 0 ? `${block}\n` : `${prefix}\n\n${block}\n`;
+  return appending && openFence !== undefined;
+}
+
+export function refreshAgentsBootstrap(current: string): string | null {
+  const markers = [...current.matchAll(/<!--[ \t]*tito:bootstrap/g)];
+  if (conflictsWithMarkdownFence(current, markers.length === 0)) return null;
+  const block = titoBootstrapBlock();
+  if (markers.length === 0) {
+    if (BOOTSTRAP_HEADING.test(current)) return null;
+    const separator = current.length === 0 || /(?:\r?\n){2}$/.test(current)
+      ? ""
+      : current.endsWith("\n") ? "\n" : "\n\n";
+    return `${current}${separator}${block}`;
   }
-  const trimmed = current.trimEnd();
-  return `${trimmed}\n\n${block}\n`;
+  const [start, end] = markers.map((match) => match.index);
+  if (markers.length !== 2 || start === undefined || end === undefined ||
+      !isMarkerLine(current, start, TITO_BOOTSTRAP_START) ||
+      !isMarkerLine(current, end, TITO_BOOTSTRAP_END)) {
+    return null;
+  }
+  const before = current.slice(0, start);
+  const after = current.slice(end + TITO_BOOTSTRAP_END.length);
+  if (BOOTSTRAP_HEADING.test(before) || BOOTSTRAP_HEADING.test(after)) return null;
+  return `${before}${block.trimEnd()}${after}`;
+}
+
+function planAgentsBootstrap(root: string): UpgradeFile {
+  const path = "AGENTS.md";
+  const current = readUpgradeTarget(root, path);
+  if (current === UNREADABLE_TARGET) return { path, action: "conflict" };
+  if (current === null) return { path, action: "create", body: titoBootstrapBlock() };
+  const next = refreshAgentsBootstrap(current);
+  if (next === null) return { path, action: "conflict" };
+  if (next === current) return { path, action: "keep" };
+  return { path, action: "replace", body: next };
 }
 
 export function planUpgrade(
   root: string,
   ownedFiles: readonly { path: string; body: string }[],
+  settings?: TitoSettings,
 ): UpgradeFile[] {
   const files: UpgradeFile[] = ownedFiles.map((file) => {
-    const current = readIfFile(root, file.path);
+    const current = readUpgradeTarget(root, file.path);
+    if (current === UNREADABLE_TARGET) return { path: file.path, action: "conflict" };
     const action = ownedText(current, file.body);
     return action === "keep"
       ? { path: file.path, action }
       : { path: file.path, action, body: file.body };
   });
-  const yaml = readIfFile(root, "tito.yaml");
-  const withModels = yaml === null ? null : addMissingModels(yaml);
-  if (yaml !== null && withModels !== null) {
-    files.push(
-      withModels === yaml
+  const yaml = readUpgradeTarget(root, "tito.yaml");
+  if (yaml === UNREADABLE_TARGET) {
+    files.push({ path: "tito.yaml", action: "conflict" });
+  } else if (yaml !== null) {
+    const withModels = addMissingModels(yaml);
+    if (withModels !== null) {
+      const next = settings === undefined ? withModels : mergeSettings(withModels, settings);
+      files.push(next === yaml
         ? { path: "tito.yaml", action: "keep" }
-        : { path: "tito.yaml", action: "replace", body: withModels },
-    );
+        : { path: "tito.yaml", action: "replace", body: next });
+    }
   }
-  const agents = readIfFile(root, "AGENTS.md");
-  if (agents === null) {
-    files.push({ path: "AGENTS.md", action: "create", body: titoBootstrapBlock() });
+  files.push(planAgentsBootstrap(root));
+  if (readUpgradeTarget(root, CURSOR_HOOKS_PATH) === UNREADABLE_TARGET) {
+    files.push({ path: CURSOR_HOOKS_PATH, action: "conflict" });
   } else {
-    const next = refreshAgentsBootstrap(agents);
+    const hooks = planCursorHooks(root);
     files.push(
-      next === agents
-        ? { path: "AGENTS.md", action: "keep" }
-        : { path: "AGENTS.md", action: "replace", body: next },
+      hooks.action === "create" || hooks.action === "append"
+        ? { path: hooks.path, action: hooks.action, body: hooks.body }
+        : { path: hooks.path, action: hooks.action },
     );
   }
-  const hooks = planCursorHooks(root);
-  files.push(
-    hooks.action === "create" || hooks.action === "append"
-      ? { path: hooks.path, action: hooks.action, body: hooks.body }
-      : { path: hooks.path, action: hooks.action },
-  );
   return files;
 }
 
@@ -115,16 +170,21 @@ function readConfigText(text: string): TitoConfig | null {
 export function addMissingModels(yamlText: string): string | null {
   const config = readConfigText(yamlText);
   if (config === null) return null;
-  const missing = MODEL_ROLES.filter((role) => config.models?.[role] === undefined);
-  if (missing.length === 0) return yamlText;
+  if (MODEL_ROLES.every((role) => config.models?.[role] !== undefined)) return yamlText;
+  return documentWithModelDefaults(yamlText, config).toString();
+}
+
+function documentWithModelDefaults(yamlText: string, config: TitoConfig): ReturnType<typeof parseDocument> {
   const document = parseDocument(yamlText, { version: "1.2" });
-  for (const role of missing) document.setIn(["models", role], DEFAULT_MODELS[role]);
-  return document.toString();
+  for (const role of MODEL_ROLES) {
+    if (config.models?.[role] === undefined) document.setIn(["models", role], DEFAULT_MODELS[role]);
+  }
+  return document;
 }
 
 export function projectModels(root: string): ModelsConfig | undefined {
-  const text = readIfFile(root, "tito.yaml");
-  return text === null ? undefined : readConfigText(text)?.models;
+  const text = readUpgradeTarget(root, "tito.yaml");
+  return typeof text === "string" ? readConfigText(text)?.models : undefined;
 }
 
 export function titoOwnedFiles(models?: ModelsConfig): { path: string; body: string }[] {
@@ -155,68 +215,34 @@ export function missingSettings(config: TitoConfig): SettingKey[] {
   return missing;
 }
 
+const SETTING_SECTIONS: Record<SettingKey, "git" | "product"> = {
+  defaultBase: "git",
+  autoPullRequest: "git",
+  autoMerge: "git",
+  screenLanguage: "product",
+  tenancy: "product",
+  surfaces: "product",
+};
+
 export function mergeSettings(yamlText: string, answers: TitoSettings): string {
   const config = parseConfig(yamlText);
-  const settings: {
-    defaultBase?: BranchBase;
-    screenLanguage?: ScreenLanguage;
-    tenancy?: Tenancy;
-    surfaces?: readonly ProductSurface[];
-    autoPullRequest?: boolean;
-    autoMerge?: boolean;
-  } = {};
-  let changed = false;
+  const supplied = missingSettings(config).filter((key) => {
+    const answer = answers[key];
+    return answer !== undefined && (!Array.isArray(answer) || answer.length > 0);
+  });
+  if (supplied.length === 0) return yamlText;
+  const document = documentWithModelDefaults(yamlText, config);
+  for (const key of supplied) document.setIn([SETTING_SECTIONS[key], key], answers[key]);
+  return document.toString();
+}
 
-  const existingBase = config.git?.defaultBase;
-  if (existingBase !== undefined) settings.defaultBase = existingBase;
-  else if (answers.defaultBase !== undefined) {
-    settings.defaultBase = answers.defaultBase;
-    changed = true;
-  }
-
-  const existingAuto = config.git?.autoPullRequest;
-  if (existingAuto !== undefined) settings.autoPullRequest = existingAuto;
-  else if (answers.autoPullRequest !== undefined) {
-    settings.autoPullRequest = answers.autoPullRequest;
-    changed = true;
-  }
-
-  const existingMerge = config.git?.autoMerge;
-  if (existingMerge !== undefined) settings.autoMerge = existingMerge;
-  else if (answers.autoMerge !== undefined) {
-    settings.autoMerge = answers.autoMerge;
-    changed = true;
-  }
-
-  const existingLanguage = config.product?.screenLanguage;
-  if (existingLanguage !== undefined) settings.screenLanguage = existingLanguage;
-  else if (answers.screenLanguage !== undefined) {
-    settings.screenLanguage = answers.screenLanguage;
-    changed = true;
-  }
-
-  const existingTenancy = config.product?.tenancy;
-  if (existingTenancy !== undefined) settings.tenancy = existingTenancy;
-  else if (answers.tenancy !== undefined) {
-    settings.tenancy = answers.tenancy;
-    changed = true;
-  }
-
-  const existingSurfaces = config.product?.surfaces;
-  if (existingSurfaces !== undefined) settings.surfaces = existingSurfaces;
-  else if (answers.surfaces !== undefined && answers.surfaces.length > 0) {
-    settings.surfaces = answers.surfaces;
-    changed = true;
-  }
-
-  if (!changed) return yamlText;
-  return titoYamlBody(
-    config.profile,
-    config.models === undefined ? settings : { ...settings, models: config.models },
-  );
+export function assertUpgradeCanApply(files: readonly UpgradeFile[]): void {
+  const conflicts = files.filter((file) => file.action === "conflict").map((file) => file.path);
+  if (conflicts.length > 0) throw new UpgradeConflictError(conflicts);
 }
 
 export function applyUpgrade(root: string, files: readonly UpgradeFile[]): void {
+  assertUpgradeCanApply(files);
   for (const file of files) {
     if (file.action === "keep" || file.body === undefined) continue;
     const absolute = join(root, file.path);

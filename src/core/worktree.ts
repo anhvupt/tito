@@ -31,8 +31,7 @@ export type TidyReport = {
   readonly pruned: boolean;
 };
 
-/** True when a merged pull request exists, false when `gh` found none, null when `gh` is unavailable. */
-export type GhMergedLookup = (branch: string) => boolean | null;
+export type GhMergedLookup = (branch: string) => readonly unknown[];
 
 export type WorktreeErrorCode = "git" | "config" | "not-a-directory";
 
@@ -55,6 +54,7 @@ type GitResult = {
 type PorcelainEntry = {
   readonly path: string;
   readonly branch: string | null;
+  readonly head: string | null;
   readonly prunable: boolean;
 };
 
@@ -83,8 +83,8 @@ function isMainCheckout(path: string): boolean {
   }
 }
 
-function spawnGit(cwd: string, args: readonly string[]): GitResult {
-  const result = spawnSync("git", [...args], { cwd, encoding: "utf8" });
+function spawnGit(cwd: string, args: readonly string[], input?: string): GitResult {
+  const result = spawnSync("git", [...args], { cwd, encoding: "utf8", input });
   if (result.error) throw new WorktreeError("git", result.error.message);
   return {
     status: result.status ?? 1,
@@ -114,57 +114,43 @@ function revCount(cwd: string, range: string): number {
   return parseCount(gitOk(cwd, ["rev-list", "--count", range]));
 }
 
-function parsePorcelain(text: string): PorcelainEntry[] {
+function listWorktrees(root: string): PorcelainEntry[] {
+  const text = gitOk(root, ["worktree", "list", "--porcelain", "-z"]);
   const entries: PorcelainEntry[] = [];
   let path: string | null = null;
   let branch: string | null = null;
+  let head: string | null = null;
   let prunable = false;
-  let saw = false;
 
   const flush = (): void => {
-    if (!saw || path === null) return;
-    entries.push({ path, branch, prunable });
+    if (path === null) return;
+    entries.push({ path, branch, head, prunable });
     path = null;
     branch = null;
+    head = null;
     prunable = false;
-    saw = false;
   };
 
-  for (const line of text.split("\n")) {
-    if (line.startsWith("worktree ")) {
+  for (const field of text.split("\0")) {
+    if (field.startsWith("worktree ")) {
       flush();
-      path = line.slice("worktree ".length);
-      saw = true;
-      continue;
-    }
-    if (!saw) continue;
-    if (line.startsWith("branch ")) {
-      const ref = line.slice("branch ".length);
-      branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
-      continue;
-    }
-    if (line === "detached" || line.startsWith("detached ")) {
-      branch = null;
-      continue;
-    }
-    if (line.startsWith("prunable")) {
+      path = field.slice("worktree ".length);
+    } else if (field.startsWith("branch refs/heads/")) {
+      branch = field.slice("branch refs/heads/".length);
+    } else if (field.startsWith("HEAD ")) {
+      head = field.slice("HEAD ".length);
+    } else if (field === "prunable" || field.startsWith("prunable ")) {
       prunable = true;
-      continue;
+    } else if (field.length === 0) {
+      flush();
     }
-    if (line.length === 0) flush();
   }
   flush();
   return entries;
 }
 
-function parseMergedBranches(stdout: string): Set<string> {
-  const names = new Set<string>();
-  for (const line of stdout.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
-    names.add(trimmed.replace(/^[*+]\s+/, ""));
-  }
-  return names;
+function branchRef(branch: string): string {
+  return `refs/heads/${branch}`;
 }
 
 function readDefaultBase(root: string): BranchBase | undefined {
@@ -189,7 +175,9 @@ function resolveBase(root: string): BranchBase {
   if (configured !== undefined) return configured;
   const existing = new Set<string>();
   for (const name of BRANCH_BASES) {
-    if (spawnGit(root, ["rev-list", "--count", name]).status === 0) existing.add(name);
+    if (spawnGit(root, ["rev-parse", "--verify", "--quiet", branchRef(name)]).status === 0) {
+      existing.add(name);
+    }
   }
   return BRANCH_BASES.find((name) => existing.has(name)) ?? "main";
 }
@@ -200,45 +188,62 @@ function unpushedCount(worktreePath: string): number | null {
   return parseCount(result.stdout);
 }
 
-function mergedPullRequestListed(stdout: string): boolean {
-  const text = stdout.trim();
-  if (text.length === 0 || text === "[]") return false;
+function repositoryForBase(root: string, base: string): string | null {
+  const remote = spawnGit(root, ["config", "--get", `branch.${base}.remote`]).stdout.trim();
+  const result = spawnGit(root, ["remote", "get-url", "--", remote || "origin"]);
+  if (result.status !== 0) return null;
+  const remoteUrl = result.stdout.trim();
+  const scp = /^(?:[^@/:]+@)?([\w.-]+):([^/].*)$/.exec(remoteUrl);
   try {
-    const parsed = JSON.parse(text) as unknown;
-    return Array.isArray(parsed) && parsed.length > 0;
+    const url = new URL(scp ? `ssh://${scp[1]}/${scp[2]}` : remoteUrl);
+    if (!["https:", "http:", "ssh:", "git:"].includes(url.protocol)) return null;
+    if (url.port && (url.protocol === "https:" || url.protocol === "http:")) return null;
+    const name = /^\/([\w-]+\/[\w.-]+)\/?$/.exec(url.pathname)?.[1];
+    return name && url.hostname ? `${url.hostname}/${name.replace(/\.git$/, "")}` : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-function defaultGhMerged(root: string): GhMergedLookup {
-  let available: boolean | undefined;
-  return (branch: string) => {
-    if (available === undefined) {
-      const probe = spawnSync("gh", ["--version"], { encoding: "utf8" });
-      available = probe.error === undefined && probe.status === 0;
-    }
-    if (!available) return null;
+function defaultGhMerged(root: string, base: string): GhMergedLookup {
+  return (branch) => {
+    const repository = repositoryForBase(root, base);
+    if (repository === null) return [];
     const result = spawnSync(
       "gh",
-      ["pr", "list", "--state", "merged", "--head", branch, "--json", "number"],
+      [
+        "pr", "list", "--repo", repository, "--state", "merged", "--head", branch,
+        "--base", base, "--json", "headRefName,headRefOid,baseRefName,isCrossRepository,mergeCommit",
+      ],
       { cwd: root, encoding: "utf8", timeout: 15000 },
     );
-    if (result.error || result.status !== 0) return false;
-    return mergedPullRequestListed(result.stdout ?? "");
+    if (result.error || result.status !== 0) return [];
+    try {
+      const parsed: unknown = JSON.parse(result.stdout);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   };
 }
 
-function cherryMerged(root: string, base: string, branch: string): boolean {
-  const lines = gitOk(root, ["cherry", base, branch])
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  return lines.length > 0 && lines.every((line) => line.startsWith("-"));
+function isAncestor(root: string, commit: string, baseTip: string): boolean {
+  return spawnGit(root, ["merge-base", "--is-ancestor", commit, baseTip]).status === 0;
+}
+
+function matchingMergeCommit(value: unknown, branch: string, tip: string, base: string): string | null {
+  if (typeof value !== "object" || value === null) return null;
+  const pr = value as Record<string, unknown>;
+  if (pr.isCrossRepository !== false || pr.headRefName !== branch ||
+      pr.headRefOid !== tip || pr.baseRefName !== base) return null;
+  const merge = pr.mergeCommit;
+  if (typeof merge !== "object" || merge === null || !("oid" in merge)) return null;
+  const { oid } = merge;
+  return typeof oid === "string" && oid.length === tip.length && /^[0-9a-f]+$/.test(oid) ? oid : null;
 }
 
 function branchMoved(root: string, branch: string): boolean {
-  return spawnGit(root, ["rev-parse", "--verify", "--quiet", `${branch}@{1}`]).status === 0;
+  return spawnGit(root, ["rev-parse", "--verify", "--quiet", `${branchRef(branch)}@{1}`]).status === 0;
 }
 
 function row(input: {
@@ -255,14 +260,16 @@ function row(input: {
 function classifyEntry(input: {
   root: string;
   base: string;
+  baseTip: string;
   entry: PorcelainEntry;
-  merged: ReadonlySet<string>;
   ghMerged: GhMergedLookup;
 }): WorktreeRow {
-  const { entry } = input;
+  const { root, base, baseTip, entry } = input;
+  const { branch, head } = entry;
   const missing = entry.prunable || !isDirectory(entry.path);
-  const behind =
-    entry.branch === null ? 0 : revCount(input.root, `${entry.branch}..${input.base}`);
+  const behind = branch !== null && head !== null && !/^0+$/.test(head)
+    ? revCount(root, `${head}..${baseTip}`)
+    : 0;
   const baseFields = {
     path: entry.path,
     branch: entry.branch,
@@ -270,50 +277,57 @@ function classifyEntry(input: {
     squashMerged: false,
   };
   if (missing) return row({ ...baseFields, status: "missing", removable: false });
-  const protectedCheckout =
-    isMainCheckout(entry.path) || entry.branch === null || BASE_BRANCHES.has(entry.branch);
-  if (protectedCheckout) return row({ ...baseFields, status: "protected", removable: false });
-  if (gitOk(entry.path, ["status", "--porcelain"]).trim().length > 0) {
+  if (isMainCheckout(entry.path) || branch === null || head === null || BASE_BRANCHES.has(branch)) {
+    return row({ ...baseFields, status: "protected", removable: false });
+  }
+  if (gitOk(entry.path, ["status", "--porcelain", "--untracked-files=all"]).trim().length > 0) {
     return row({ ...baseFields, status: "dirty", removable: false });
   }
   const unpushed = unpushedCount(entry.path);
   if (unpushed !== null && unpushed > 0) {
     return row({ ...baseFields, status: "unmerged", removable: false });
   }
-  const branch = entry.branch;
-  if (branch === null) return row({ ...baseFields, status: "unmerged", removable: false });
-  const contained = input.merged.has(branch);
-  if (contained && behind > 0) {
-    return row({ ...baseFields, status: "merged-clean", removable: true });
-  }
-  const pullRequest = input.ghMerged(branch);
-  if (pullRequest === true) {
-    return row({ ...baseFields, status: "merged-clean", removable: true, squashMerged: true });
-  }
-  if (pullRequest === null && cherryMerged(input.root, input.base, branch)) {
-    return row({ ...baseFields, status: "merged-clean", removable: true });
-  }
-  if (contained && behind === 0) {
-    if (branchMoved(input.root, branch)) {
+  if (isAncestor(root, head, baseTip)) {
+    if (behind > 0 || branchMoved(root, branch)) {
       return row({ ...baseFields, status: "merged-clean", removable: true });
     }
     return row({ ...baseFields, status: "fresh", removable: false });
+  }
+  for (const pullRequest of input.ghMerged(branch)) {
+    const merge = matchingMergeCommit(pullRequest, branch, head, base);
+    if (merge !== null && isAncestor(root, merge, baseTip)) {
+      return row({ ...baseFields, status: "merged-clean", removable: true, squashMerged: true });
+    }
   }
   if (behind > 0) return row({ ...baseFields, status: "behind", removable: false });
   return row({ ...baseFields, status: "unmerged", removable: false });
 }
 
-function deleteLocalBranch(root: string, branch: string, squashMerged: boolean): void {
-  if (BASE_BRANCHES.has(branch)) {
-    throw new WorktreeError("git", `Refusing to delete base branch ${branch}.`);
+function hasExpectedWorktree(root: string, entry: PorcelainEntry, baseRef: string, baseTip: string): boolean {
+  const currentBaseTip = spawnGit(root, ["rev-parse", "--verify", "--quiet", baseRef]).stdout.trim();
+  return currentBaseTip === baseTip && listWorktrees(root).some((current) =>
+    current.path === entry.path && current.branch === entry.branch && current.head === entry.head && !current.prunable,
+  );
+}
+
+function deleteLocalBranch(root: string, branch: string, tip: string, base: string, baseTip: string): boolean {
+  if (listWorktrees(root).some((entry) => entry.branch === branch)) return false;
+  const ref = branchRef(branch);
+  const baseRef = branchRef(base);
+  const deleted = spawnGit(root, ["update-ref", "--no-deref", "--stdin"],
+    `verify ${baseRef} ${baseTip}\ndelete ${ref} ${tip}\n`);
+  if (deleted.status === 0) {
+    if (spawnGit(root, ["show-ref", "--verify", "--quiet", ref]).status === 1) {
+      // Like branch deletion, clear the exact branch section. A section is optional.
+      spawnGit(root, ["config", "--local", "--remove-section", `branch.${branch}`]);
+    }
+    return true;
   }
-  const soft = spawnGit(root, ["branch", "-d", branch]);
-  if (soft.status === 0) return;
-  if (!squashMerged) {
-    const detail = (soft.stderr || soft.stdout || "git branch -d failed").trim();
-    throw new WorktreeError("git", detail);
-  }
-  gitOk(root, ["branch", "-D", branch]);
+  const currentTip = spawnGit(root, ["rev-parse", "--verify", "--quiet", ref]).stdout.trim();
+  const currentBaseTip = spawnGit(root, ["rev-parse", "--verify", "--quiet", baseRef]).stdout.trim();
+  if (currentTip !== tip || currentBaseTip !== baseTip) return false;
+  const detail = (deleted.stderr || deleted.stdout || "git update-ref failed").trim();
+  throw new WorktreeError("git", detail);
 }
 
 export function tidyWorktrees(input: {
@@ -324,22 +338,39 @@ export function tidyWorktrees(input: {
   const root = resolve(input.root);
   if (!isDirectory(root)) throw new WorktreeError("not-a-directory", `${root} is not a directory.`);
   const base = resolveBase(root);
-  const merged = parseMergedBranches(gitOk(root, ["branch", "--merged", base]));
-  const ghMerged = input.ghMerged ?? defaultGhMerged(root);
-  const rows = parsePorcelain(gitOk(root, ["worktree", "list", "--porcelain"])).map((entry) =>
-    classifyEntry({ root, base, entry, merged, ghMerged }),
-  );
+  const baseRef = branchRef(base);
+  const baseTip = gitOk(root, ["rev-parse", "--verify", baseRef]).trim();
+  const lookup = input.ghMerged ?? defaultGhMerged(root, base);
+  const pullRequests = new Map<string, readonly unknown[]>();
+  const ghMerged: GhMergedLookup = (branch) => {
+    const cached = pullRequests.get(branch);
+    if (cached) return cached;
+    const result = lookup(branch);
+    pullRequests.set(branch, result);
+    return result;
+  };
+  const entries = listWorktrees(root);
+  const rows = entries.map((entry) => classifyEntry({ root, base, baseTip, entry, ghMerged }));
   const removed: string[] = [];
   const deletedBranches: string[] = [];
   let pruned = false;
   if (input.confirm === true) {
-    for (const item of rows) {
-      if (!item.removable || item.branch === null || BASE_BRANCHES.has(item.branch)) continue;
-      if (isMainCheckout(item.path)) continue;
-      gitOk(root, ["worktree", "remove", item.path]);
-      removed.push(item.path);
-      deleteLocalBranch(root, item.branch, item.squashMerged);
-      deletedBranches.push(item.branch);
+    for (const [index, entry] of entries.entries()) {
+      const item = rows[index];
+      const { path, branch, head } = entry;
+      if (!item?.removable || branch === null || head === null) continue;
+      const checked = hasExpectedWorktree(root, entry, baseRef, baseTip)
+        ? classifyEntry({ root, base, baseTip, entry, ghMerged })
+        : { ...item, status: "unmerged" as const, removable: false, squashMerged: false };
+      rows[index] = checked;
+      if (!checked.removable) continue;
+      if (!hasExpectedWorktree(root, entry, baseRef, baseTip)) {
+        rows[index] = { ...checked, status: "unmerged", removable: false, squashMerged: false };
+        continue;
+      }
+      gitOk(root, ["worktree", "remove", "--", path]);
+      removed.push(path);
+      if (deleteLocalBranch(root, branch, head, base, baseTip)) deletedBranches.push(branch);
     }
     if (rows.some((item) => item.status === "missing")) {
       gitOk(root, ["worktree", "prune"]);

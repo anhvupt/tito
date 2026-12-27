@@ -3,7 +3,6 @@ import {
   type LifecycleState,
 } from "./lifecycle.js";
 import {
-  RISK_PROFILES,
   isActiveRiskProfileId,
   type ActiveRiskProfileId,
 } from "./profiles.js";
@@ -319,12 +318,8 @@ export function evaluateWorkPlan(
       slice.kind === "implementation" &&
       progress.implementationStates[slice.id] === "IMPLEMENTING",
   );
-  const maxWriters = RISK_PROFILES[validated.profile].maxWriters;
-  if (activeWriters.length > maxWriters) {
-    reject(
-      "multiple-active-writers",
-      `At most ${maxWriters} implementation slices may be active.`,
-    );
+  if (activeWriters.length > 1) {
+    reject("multiple-active-writers", "A work plan allows one active implementation slice.");
   }
   const unreviewedSlices = validated.slices.filter(
     (slice) =>
@@ -333,11 +328,11 @@ export function evaluateWorkPlan(
   );
   if (
     validated.profile === "client-careful" &&
-    activeWriters.length + unreviewedSlices.length > maxWriters
+    activeWriters.length + unreviewedSlices.length > 1
   ) {
     reject(
       "invalid-progress",
-      "Client-careful cannot stack unreviewed work beyond its writer cap.",
+      "Client-careful requires approval for commit before the next implementation slice.",
     );
   }
 
@@ -400,13 +395,7 @@ export function evaluateWorkPlan(
 
   const writerBlocker =
     activeWriters[0] ??
-    (validated.profile === "client-careful"
-      ? validated.slices.find(
-          (slice) =>
-            slice.kind === "implementation" &&
-            progress.implementationStates[slice.id] === "READY_FOR_REVIEW",
-        )
-      : undefined);
+    (validated.profile === "client-careful" ? unreviewedSlices[0] : undefined);
   const readyReadOnly: (ReadOnlySlice | ReviewSlice)[] = [];
   const readyWriterCandidates: ImplementationSlice[] = [];
   const blocked: BlockedSlice[] = [];
@@ -450,7 +439,9 @@ export function evaluateWorkPlan(
 
 export type SliceHandoffInput = {
   readonly specPath: string;
+  readonly sliceBase: string;
   readonly targetFiles: readonly string[];
+  readonly testFiles: readonly string[];
   readonly forbiddenFiles: readonly string[];
   readonly stopCondition: string;
   readonly skillNames: readonly string[];
@@ -460,6 +451,14 @@ const TEST_FIRST_RULE =
   "Test-first: Commit 1 changes test files only and they fail. Later commits touch no test file.";
 
 export function buildSliceHandoff(input: SliceHandoffInput): string {
+  if (
+    typeof input.sliceBase !== "string" ||
+    !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(input.sliceBase)
+  ) {
+    throw new TypeError(
+      "The slice baseline commit SHA is required. Record git rev-parse HEAD before starting.",
+    );
+  }
   const skills =
     input.skillNames.length === 0
       ? "Skills: none match"
@@ -471,7 +470,11 @@ export function buildSliceHandoff(input: SliceHandoffInput): string {
     "Forbidden:",
     ...input.forbiddenFiles,
     `Stop: ${input.stopCondition}`,
+    "Write or update and run only directly relevant tests for this slice.",
+    "Focused tests:",
+    ...input.testFiles,
     TEST_FIRST_RULE,
+    `Before the next slice, run tito guard test-first --base ${input.sliceBase} with the approved --test paths.`,
     skills,
     "",
   ].join("\n");
