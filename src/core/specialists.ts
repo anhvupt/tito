@@ -293,6 +293,7 @@ export type DelegationErrorCode =
   | "missing-purpose"
   | "duplicate-specialist"
   | "root-recursion"
+  | "invalid-writer-count"
   | "multiple-mutators";
 
 export class DelegationError extends Error {
@@ -322,7 +323,11 @@ export function validateDelegation(
   activations: readonly SpecialistActivation[],
   phaseName: SpecialistPhase,
   maxWriters = 1,
+  existingWriters = 0,
 ): DelegationResult {
+  if (!Number.isSafeInteger(existingWriters) || existingWriters < 0) {
+    reject("invalid-writer-count", "The existing writer count must be a nonnegative safe integer.");
+  }
   const seen = new Set<string>();
   const resolved: ResolvedActivation[] = [];
 
@@ -374,7 +379,7 @@ export function validateDelegation(
   if (documentationWriters.length > 1) {
     reject("multiple-mutators", "Documentation writers run one at a time.");
   }
-  if (mutators.length > maxWriters) {
+  if (existingWriters + mutators.length > maxWriters) {
     reject(
       "multiple-mutators",
       `At most ${maxWriters} specialist modes may mutate at a time.`,

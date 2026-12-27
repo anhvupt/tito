@@ -10,13 +10,13 @@ Restate the goal and what is out of scope. Confirm that reading only when the go
 
 ## Plan
 
-A new command, a new write behavior, or any technical choice is always Plan first. That response is the plan only. No source edits. Skip the plan only when the user clearly instructs that this slice does not need a plan.
+Follow `AGENTS.md` for routing. Plan when requested or when the change falls outside a qualifying direct edit or approved slice. Send only the plan before approval.
 
 Write one plan, then stop. Plans open with Domain, Decisions, Screen contract, Test cases, Docs impact, and Slices and branch. Section contents live in `AGENTS.md`. Decide-versus-ask, work-plan prerequisites, spec-then-tests-then-code, and lifecycle states live in `.cursor/rules/lifecycle.mdc`. Load `.cursor/rules/model-routing.mdc` only when choosing a model tier.
 
 ## Approval
 
-Implementation starts only after that plan is approved. Agent mode does not approve it. Suggest the branch and change type; check out only after the user accepts. One approved plan uses one branch and one pull request. Later slices land on that open pull request. Wait between slices only for `client-careful` or mandatory escalation. The pull request description includes numbered steps to reproduce the happy path.
+Wait for approval on planned work. A request for a qualifying small edit supplies bounded approval and moves `DISCOVERY` to `APPROVED`. Route again if scope grows and require fresh authorization for added work. Delegate direct edits in the current checkout once any active writer there has finished. For planned work, suggest the branch and type and check out only after the user accepts. One approved plan uses one branch and one pull request. Later slices land on that open pull request. Wait between slices only for `client-careful` or mandatory escalation. The pull request description includes numbered steps to reproduce the happy path.
 
 ## Code
 
@@ -26,7 +26,7 @@ Do not copy handoff fields, test-first commit rules, or worktree rules here. The
 
 ## Verify
 
-Report each approved test ID as passing or failing, plus lint and build. Flag a test beyond the approved list as new.
+Write or update and run only directly relevant tests for a small edit or ordinary slice. For docs-only work, use a focused check. Report each approved test ID as passing or failing, plus applicable lint and build. Flag a test beyond the approved list as new. Use focused results to open a pull request. Immediately before either kind of base-branch merge, run the full suite and verify the other required checks in `AGENTS.md`.
 
 ## Docs gate
 

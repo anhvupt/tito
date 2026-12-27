@@ -29,8 +29,9 @@ function git(root: string, args: readonly string[]): string {
   return result.stdout ?? "";
 }
 
-function normalize(file: string): string {
-  return file.replaceAll("\\", "/").replace(/^\.\//, "");
+function normalizeListedPath(file: string): string {
+  const path = process.platform === "win32" ? file.replaceAll("\\", "/") : file;
+  return path.replace(/^\.\//, "");
 }
 
 function hasMarker(base: string, marker: string): boolean {
@@ -38,8 +39,7 @@ function hasMarker(base: string, marker: string): boolean {
   return index >= 0 && index + marker.length < base.length;
 }
 
-function isTestFile(file: string): boolean {
-  const path = normalize(file);
+function isTestFile(path: string): boolean {
   if (path === "test" || path.startsWith("test/")) return true;
   const base = path.slice(path.lastIndexOf("/") + 1);
   return hasMarker(base, ".test.") || hasMarker(base, ".spec.");
@@ -50,20 +50,14 @@ function changedFiles(root: string, sha: string): string[] {
     "diff-tree",
     "--no-commit-id",
     "--name-only",
+    "--no-renames",
+    "-z",
     "-r",
     "-m",
     "--root",
     sha,
   ]);
-  const files: string[] = [];
-  const seen = new Set<string>();
-  for (const line of output.split("\n")) {
-    const file = line.trim();
-    if (file.length === 0 || seen.has(file)) continue;
-    seen.add(file);
-    files.push(file);
-  }
-  return files;
+  return [...new Set(output.split("\0").filter((file) => file.length > 0))];
 }
 
 function fail(file: string, commit: string, message: string): TestFirstGuardReport {
@@ -75,7 +69,7 @@ export function guardTestFirst(input: {
   readonly base: string;
   readonly testFiles: readonly string[];
 }): TestFirstGuardReport {
-  const listed = new Set(input.testFiles.map(normalize));
+  const listed = new Set(input.testFiles.map(normalizeListedPath));
   const commits = git(input.root, ["rev-list", "--reverse", `${input.base}..HEAD`])
     .split("\n")
     .map((line) => line.trim())
@@ -84,8 +78,12 @@ export function guardTestFirst(input: {
   if (first === undefined) {
     return fail("(none)", input.base, "The slice branch has no commits after its base.");
   }
-  for (const file of changedFiles(input.root, first)) {
-    if (!listed.has(normalize(file))) {
+  const firstFiles = changedFiles(input.root, first);
+  if (firstFiles.length === 0) {
+    return fail("(none)", first, "Commit 1 must change at least one listed test file.");
+  }
+  for (const file of firstFiles) {
+    if (!listed.has(file)) {
       return fail(
         file,
         first,
@@ -97,11 +95,26 @@ export function guardTestFirst(input: {
     const sha = commits[index];
     if (sha === undefined) continue;
     for (const file of changedFiles(input.root, sha)) {
-      if (!isTestFile(file)) continue;
+      if (!listed.has(file) && !isTestFile(file)) continue;
       return fail(file, sha, `Commit ${index + 1} changes test file ${file}.`);
     }
   }
   return { ok: true, retry: false };
+}
+
+function escapeReportField(value: string): string {
+  return value.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (character) => {
+    switch (character) {
+      case "\n":
+        return "\\n";
+      case "\r":
+        return "\\r";
+      case "\t":
+        return "\\t";
+      default:
+        return `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    }
+  });
 }
 
 export function formatTestFirstReport(report: TestFirstGuardReport): string {
@@ -109,9 +122,9 @@ export function formatTestFirstReport(report: TestFirstGuardReport): string {
   return [
     "ok: false",
     "retry: false",
-    `file: ${report.file}`,
-    `commit: ${report.commit}`,
-    `message: ${report.message}`,
+    `file: ${escapeReportField(report.file)}`,
+    `commit: ${escapeReportField(report.commit)}`,
+    `message: ${escapeReportField(report.message)}`,
     "",
   ].join("\n");
 }

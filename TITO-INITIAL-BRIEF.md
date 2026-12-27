@@ -87,7 +87,9 @@ Tito may delegate to:
 
 Only specialists relevant to the task should be loaded. Tito remains the root coordinator and is never delegated to as a specialist.
 
-Backend, frontend, and DevOps engineers may write. `client-careful` may run 3 coding sub-agents, `solo-balanced` 6, and `solo-fast` 12. A mode owns that authority: frontend design is read-only, while frontend implementation writes files; DevOps planning is read-only, while DevOps implementation changes infrastructure only with human approval. Explorers, product analysts, architects, the ERP specialist, QA reviewers, and security reviewers stay read-only. Backend and frontend slices can run together inside the profile cap. Slices of one approved plan run in order on that plan's branch, one writer at a time, and later slices land on that plan's one pull request. Check out each branch only after the user accepts that branch. Documentation writers stay one at a time. After the handoff, Tito returns to the user. The ERP specialist advises on workflow, inventory, procurement, permissions, and accounting; it does not edit files.
+Backend, frontend, and DevOps engineers may write. Default writer caps across plans are 3 for `client-careful`, 6 for `solo-balanced`, and 12 for `solo-fast`. A mode owns that authority: frontend design is read-only, while frontend implementation writes files; DevOps planning is read-only, while DevOps implementation changes infrastructure only with human approval. Explorers, product analysts, architects, the ERP specialist, QA reviewers, and security reviewers stay read-only. Writers on different plans can run together with separate checkouts and no overlapping target paths. Independent read-only slices may run together. Slices of one approved plan run in order on that plan's branch, one writer at a time, and later slices land on that plan's one pull request. Check out each branch only after the user accepts that branch. Documentation writers stay one at a time. After the handoff, Tito returns to the user. The ERP specialist advises on workflow, inventory, procurement, permissions, and accounting; it does not edit files.
+
+Tito chooses the pace from recent user intent. The latest explicit pace preference wins. A plain “yes” approves work without changing pace. The coordinator passes only distilled scheduling facts. Default to one new start at a time within the profile cap. Fast targets three total writers and careful one. An explicit writer target or instruction to skip the default can exceed the cap for that batch only, within host capacity. Pending required reviews and missed or failed focused tests pause starts. Under `client-careful`, warn once per unchanged capacity condition and name the next action. See the Tito skill's `references/packets.md`.
 
 Each specialist manifest indexes its role, model gate, triggers, knowledge references, handoffs, and modes. Role prompts stay lean and load knowledge progressively. Docs named in the plan's Docs impact are updated, or the user waives them, before Tito offers to open a pull request. After a finished module, Tito must still schedule the tech docs writer and then the user docs writer for larger docs, one at a time, before calling that module done, unless the user waives that handoff. Technical docs and user docs stay separate slices.
 
@@ -153,7 +155,7 @@ Rule: .cursor/rules/context-budgets.mdc
 Specialist cards pin a `tito.yaml` role slug; launches never pass `inherit`; Plan mode uses Reasoning when the work is ambiguous or high-risk; missing families are asked, not swapped.
 Rule: .cursor/rules/model-routing.mdc
 
-Start with the least expensive tier likely to succeed. Escalate only after uncertainty, failure, or increased risk. Avoid parallel premium-tier models by default; independent slices still run together, each on its own branch, up to the profile cap. Never silently substitute a materially more expensive model. Avoid hardcoded pricing assumptions. Label token and cost estimates as estimates.
+Start with the least expensive tier likely to succeed. Escalate only after uncertainty, failure, or increased risk. Avoid parallel premium-tier models by default. Writers on independent plans can run together, one writer and branch per plan, within the default cap or an explicit batch override. Never silently substitute a materially more expensive model. Avoid hardcoded pricing assumptions. Label token and cost estimates as estimates.
 
 Host and class routing stays deterministic and catalog-resolved. On Cursor, explore, docs, and ordinary work prefer Grok (first `grok-`, then `cursor-grok-`, highest version). Cursor core prefers Codex (a slug that contains `codex`, otherwise `composer-`, highest version). Cursor reasoning uses `claude-opus-` (highest version). On Claude, explore and docs use `claude-sonnet-` (lowest version), ordinary uses `claude-sonnet-` (highest version), and core plus reasoning use `claude-opus-` (highest version).
 
@@ -301,7 +303,7 @@ Tito must complement Cursor rather than duplicate it.
 
 Tito is chat-first. Users choose how Tito participates:
 
-- **Implicit:** install a compact `AGENTS.md` bootstrap so ordinary Cursor chat follows Tito's coordination policy by default. Ordinary chat shows the test cases (ID, layer, one-sentence description, Arrange / Act / Assert) and stops before any source edit.
+- **Implicit:** install a compact `AGENTS.md` bootstrap so ordinary Cursor chat follows Tito's coordination policy by default. Ordinary chat shows the test cases (ID, layer, one-sentence description, Arrange / Act / Assert) for planned changes and waits for approval before editing source.
 - **Explicit:** install the `/tito` skill and invoke it when Tito coordination is wanted.
 - **Combined:** use the bootstrap by default and retain `/tito` as an explicit workflow entry point.
 
@@ -339,7 +341,7 @@ For every task, Tito should recommend one of:
 1. **Ask mode**
 
    Use for:
-   - read-only repository exploration;
+   - read-only repository exploration and review;
    - understanding existing behavior;
    - impact analysis;
    - explanation;
@@ -356,8 +358,10 @@ For every task, Tito should recommend one of:
 2. **Plan mode**
 
    Use for:
+   - a requested plan or a change outside direct-edit scope and approved slices;
    - ambiguous requirements;
    - multi-module work;
+   - new commands, write behavior, dependencies, and public contracts;
    - architecture changes;
    - database migrations;
    - security-sensitive work;
@@ -383,7 +387,11 @@ For every task, Tito should recommend one of:
 
 3. **Agent mode**
 
-   Use only for an approved implementation slice.
+   Use for one approved implementation slice or an explicit request for a
+   small, local, reversible, low-risk edit. Assess scope and risk before using
+   the direct path. The request supplies bounded approval for `DISCOVERY` →
+   `APPROVED`. Delegate direct edits in the current checkout. If scope expands,
+   route the task again without assuming the earlier approval covers added work.
 
    The implementation packet must contain:
    - one objective;
@@ -397,27 +405,23 @@ For every task, Tito should recommend one of:
 
    The agent must implement only that slice, verify it, prepare the review packet, and stop.
 
-A new command, a new write behavior, or any technical choice uses Discover → Plan → Human Approval → Code → Verify → Docs gate → Review. Stages, work-plan prerequisites, spec-then-tests-then-code, and Tito's decide-versus-ask list live in the lifecycle rule.
+Planned work uses Discover → Plan → Human Approval → Code → Verify → Docs gate → Review. Stages, work-plan prerequisites, spec-then-tests-then-code, and Tito's decide-versus-ask list live in the lifecycle rule.
 Rule: .cursor/rules/lifecycle.mdc
 
-**Verify.** Tito reports each approved test ID as passing or failing, plus lint and build.
+**Verify.** For small edits and ordinary slices, write or update and run only directly relevant tests. Use a focused check for docs-only work. Tito reports each approved test ID as passing or failing, plus applicable lint and build.
 
 **Docs gate.** Docs named in Docs impact are updated, or the user waives them, before Tito offers to open a pull request. After a finished module, Tito still schedules the tech docs writer and then the user docs writer for larger docs, one at a time, unless the user waives that handoff.
 
 **Review.** The short code-review walkthrough stays. Do not redesign it. Review fixes still go into one plan named `review/<slug>` on the same branch, as below.
 
-For a single slice, the user may say "skip test discussion" or "skip docs", in the same spirit as skipping the plan.
+For a single slice, the user may say "skip test discussion" or "skip docs".
 
 Tito suggests the source branch and change type before checkout. Bases are `dev`, `develop`, `main`, and `master`. `dev` and `develop` are interchangeable; `main` and `master` are interchangeable. Feature, fix, chores, refactor, and debug use the first existing base in that order when no default is set. A hot-fix uses the default `main` or `master` if set, else existing `main`, then `master`, then `main`. Checkout happens only after the user accepts. A commit subject is `<type>: <sentence>`. The type matches the branch type: `feat`, `fix`, `hot-fix`, `chores`, `refactor`, or `debug`. The words after the colon are one finished sentence of at most 70 words, not counting the type. The body is a separate description. When the user reviews a plan, Tito saves the plan and the user's edit as separate files under `.tito/feedback/<slug>/`. `review.md` starts with front matter `outcome: accepted | edited | expanded`. `accepted` is approval with no wording changes; `edited` is a wording or decision change; `expanded` is added scope after the intent check. Missing front matter is an unknown outcome. A plan index stores the plan name, Cursor plan path, and branch, and drops the entry when the Cursor plan file is gone. Reference a Linear issue when Linear is connected or the user asked for one. After an approved slice is coded, every review fix goes into one plan named `review/<slug>` on the same branch. Test-first commits and the slice-branch guard live in the delegation rule.
 Rule: .cursor/rules/delegation.mdc
 
-When `git.autoPullRequest` is true, the finisher pushes the slice branch and opens one ready-for-review pull request after the guard, lint, tests, build, and docs gate pass. The finisher uses the Sonnet model from role routing. The implementer and the sandbox never open a pull request. A failed check stops the slice; nothing is pushed. When `git.autoPullRequest` is false or unset, Tito asks before opening a pull request, only after that review plan is coded or the user accepts the code with no changes. The pull request description has Problem, What changed, Review fixes, and Checks within 2 to 50 lines, plus a required fifth section, `## Reproduce the happy path`, of numbered steps. One approved plan uses one branch and one pull request. The pull request opens after slice 1. Later slices land on that open pull request. The user is told it is ready after the last slice, when the description matches the finished behavior. Wait between slices only for `client-careful` or mandatory escalation. When the user comments on an open pull request, Tito updates that description in the same turn and keeps the happy path; review fixes lists every comment, including earlier ones. A thread reply does not replace that update. Init creates `.github/pull_request_template.md` from Tito's template when it is missing; upgrade replaces it. Tito never approves a pull request. Merge a slice PR only via `gh pr merge --squash` on the user's merge call or `git.autoMerge: true`, after the finisher re-runs the test-first guard, tests, build, and docs gate. An approval is not required. With autoMerge, still wait when the profile is `client-careful` or the slice touches mandatory escalation. Finishing a slice leaves the branch as it is. After a merge, Tito runs `tito worktree tidy` report-only, then asks before the next slice. Switch back to the base branch only when the user says so clearly. Push directly to a base branch only when the user clearly instructs that push.
+When `git.autoPullRequest` is true, the finisher pushes the slice branch and opens one ready-for-review pull request after the guard, lint, focused tests, build, and docs gate pass. The finisher uses the Sonnet model from role routing. The implementer and the sandbox never open a pull request. A failed check stops the slice; nothing is pushed. When `git.autoPullRequest` is false or unset, Tito asks before opening a pull request, only after that review plan is coded or the user accepts the code with no changes. The pull request description has Problem, What changed, Review fixes, and Checks within 2 to 50 lines, plus a required fifth section, `## Reproduce the happy path`, of numbered steps. One approved plan uses one branch and one pull request. The pull request opens after slice 1. Later slices land on that open pull request. The user is told it is ready after the last slice, when the description matches the finished behavior. Wait between slices only for `client-careful` or mandatory escalation. When the user comments on an open pull request, Tito updates that description in the same turn and keeps the happy path; review fixes lists every comment, including earlier ones. A thread reply does not replace that update. Init creates `.github/pull_request_template.md` from Tito's template when it is missing; upgrade replaces it. Tito never approves a pull request. Merge a slice PR only via `gh pr merge --squash` on the user's merge call or `git.autoMerge: true`, after the finisher verifies the test-first guard, lint, build, and docs gate and the full suite passes. Run the full suite only immediately before either kind of base-branch merge. Pull request approval is optional. With autoMerge, still wait when the profile is `client-careful` or the slice touches mandatory escalation. Finishing a slice leaves the branch as it is. After a merge, Tito runs `tito worktree tidy` report-only, then asks before the next slice. Switch back to the base branch only when the user says so clearly. Push directly to a base branch only when the user clearly instructs that push.
 
-A named slice that the user explicitly marks as not needing a plan may use:
-
-**Discover → Code → Verify → Review**
-
-"skip test discussion" and "skip docs" apply to that slice the same way.
+A qualifying direct edit uses Discover → Approval from the request → Code → Verify → Review. Git and external action permissions still apply.
 
 ### Cursor lifecycle
 
@@ -455,7 +459,7 @@ Rule: .cursor/rules/delegation.mdc
 
 ### Implementation handoff
 
-The writer handoff names spec, files, stop condition, test-first, and skills; it has no chat history.
+The writer handoff names the spec, target files, exact focused test paths, stop condition, test-first rule, and skills. It omits chat history.
 Rule: .cursor/rules/delegation.mdc
 
 ### Review handoff

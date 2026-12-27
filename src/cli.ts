@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -24,9 +24,10 @@ import {
   type TitoSettings,
 } from "./core/init.js";
 import {
+  UpgradeConflictError,
   applyUpgrade,
+  assertUpgradeCanApply,
   formatUpgrade,
-  mergeSettings,
   missingSettings,
   planUpgrade,
   projectModels,
@@ -57,6 +58,7 @@ import {
 } from "./core/test-first.js";
 import { WorktreeError, formatTidyReport, tidyWorktrees } from "./core/worktree.js";
 import { decideMcp, decideShell } from "./core/hooks.js";
+import type { MergeContext } from "./core/git-flow.js";
 
 const packageJson = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
@@ -301,36 +303,46 @@ async function runUpgrade(args: string[]): Promise<void> {
     process.stdout.write(formatUpgrade(root, files));
     return;
   }
-  if (!filesOnly && input.isTTY) {
-    await fillMissingSettings(root);
-    files = planUpgrade(root, titoOwnedFiles(projectModels(root)));
-  }
-  if (!filesOnly && !isTitoSource(root)) {
-    const install = spawnSync(
-      "npm",
-      ["install", "-D", "@anhvupt/tito@latest"],
-      { cwd: root, encoding: "utf8" },
-    );
-    if (install.status !== 0) {
-      fail(install.stderr || "Could not install the latest Tito.");
+  try {
+    assertUpgradeCanApply(files);
+    let settings: TitoSettings | undefined;
+    if (!filesOnly && input.isTTY) {
+      settings = await askMissingSettings(root);
+      files = planUpgrade(root, titoOwnedFiles(projectModels(root)), settings);
+      assertUpgradeCanApply(files);
+    }
+    if (!filesOnly && !isTitoSource(root)) {
+      if (settings !== undefined) applyUpgrade(root, files.filter((file) => file.path === "tito.yaml"));
+      const install = spawnSync(
+        "npm",
+        ["install", "-D", "@anhvupt/tito@latest"],
+        { cwd: root, encoding: "utf8" },
+      );
+      if (install.status !== 0) {
+        fail(install.stderr || "Could not install the latest Tito.");
+        return;
+      }
+      const installed = join(root, "node_modules/@anhvupt/tito/dist/cli.js");
+      const child = spawnSync(
+        process.execPath,
+        [installed, "upgrade", "--confirm", "--files-only", "--root", root],
+        { encoding: "utf8" },
+      );
+      process.stdout.write(child.stdout ?? "");
+      if (child.stderr) process.stderr.write(child.stderr);
+      process.exitCode = child.status ?? 1;
       return;
     }
-    const installed = join(root, "node_modules/@anhvupt/tito/dist/cli.js");
-    const child = spawnSync(
-      process.execPath,
-      [installed, "upgrade", "--confirm", "--files-only", "--root", root],
-      { encoding: "utf8" },
-    );
-    process.stdout.write(child.stdout ?? "");
-    if (child.stderr) process.stderr.write(child.stderr);
-    process.exitCode = child.status ?? 1;
-    return;
+    applyUpgrade(root, files);
+    process.stdout.write(formatUpgrade(root, files));
+  } catch (error) {
+    if (!(error instanceof UpgradeConflictError)) throw error;
+    process.stdout.write(formatUpgrade(root, files));
+    process.exitCode = 1;
   }
-  applyUpgrade(root, files);
-  process.stdout.write(formatUpgrade(root, files));
 }
 
-async function fillMissingSettings(root: string): Promise<void> {
+async function askMissingSettings(root: string): Promise<TitoSettings | undefined> {
   let text: string;
   try {
     text = readFileSync(join(root, "tito.yaml"), "utf8");
@@ -347,8 +359,7 @@ async function fillMissingSettings(root: string): Promise<void> {
   if (missing.length === 0) return;
   const prompts = createInterface({ input, output });
   try {
-    const answers = await promptForSettings((prompt) => prompts.question(prompt), missing);
-    writeFileSync(join(root, "tito.yaml"), mergeSettings(text, answers), "utf8");
+    return await promptForSettings((prompt) => prompts.question(prompt), missing);
   } finally {
     prompts.close();
   }
@@ -555,11 +566,12 @@ function currentBranch(cwd: string): string | undefined {
   return name.length > 0 ? name : undefined;
 }
 
-function autoMergeFromCwd(cwd: string): boolean {
+function mergeSettingsFromCwd(cwd: string): Pick<MergeContext, "autoMerge" | "profile"> {
   try {
-    return parseConfig(readFileSync(join(cwd, "tito.yaml"), "utf8")).git?.autoMerge === true;
+    const config = parseConfig(readFileSync(join(cwd, "tito.yaml"), "utf8"));
+    return { autoMerge: config.git?.autoMerge === true, profile: config.profile };
   } catch {
-    return false;
+    return {};
   }
 }
 
@@ -614,7 +626,7 @@ function runHook(args: string[]): void {
         toolName: typeof body.tool_name === "string" ? body.tool_name : "",
         toolInput,
         currentBranch: currentBranch(cwd) ?? "",
-        autoMerge: autoMergeFromCwd(cwd),
+        ...mergeSettingsFromCwd(cwd),
       });
       process.stdout.write(`${JSON.stringify(verdict)}\n`);
       return;
@@ -625,7 +637,7 @@ function runHook(args: string[]): void {
       return;
     }
     const cwd = typeof body.cwd === "string" && body.cwd.length > 0 ? body.cwd : process.cwd();
-    const verdict = decideShell(body.command, currentBranch(cwd), autoMergeFromCwd(cwd));
+    const verdict = decideShell(body.command, currentBranch(cwd), mergeSettingsFromCwd(cwd));
     process.stdout.write(`${JSON.stringify(verdict)}\n`);
   } catch (error) {
     allowOpen(error instanceof Error ? error.message : "Hook decision failed.");

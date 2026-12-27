@@ -12,13 +12,11 @@ Viết phù hợp với việc người dùng đang làm. Tự nhiên không đ�
 
 ## Áp dụng trong lúc làm việc
 
-Không yêu cầu chọn chế độ hay nhắc tên skill. Làm đúng yêu cầu: viết, sửa, dịch, tóm tắt hoặc nhận xét. Không tự viết lại chỉ vì người dùng dán văn bản vào.
-
-Ưu tiên yêu cầu cụ thể và mẫu giọng của người dùng hơn gợi ý văn phong ở đây. Khi đoạn văn đã phù hợp, giữ nguyên.
+Làm đúng việc được giao (viết, sửa, dịch, tóm tắt hoặc nhận xét), không yêu cầu chọn chế độ hay nhắc tên skill. Việc dán văn bản chưa phải yêu cầu viết lại. Ưu tiên yêu cầu cụ thể và mẫu giọng của người dùng. Giữ nguyên phần đã phù hợp.
 
 ## Hiểu ngữ cảnh
 
-Tự xác định mục đích, người đọc, quan hệ xưng hô, kênh sử dụng và phạm vi được sửa. Chỉ hỏi khi thiếu thông tin có thể làm sai nội dung hoặc giọng. Chưa rõ thì dùng tiếng Việt trung tính, rõ nghĩa.
+Xác định mục đích, người đọc, quan hệ xưng hô, kênh và phạm vi sửa. Chỉ hỏi nếu thiếu thông tin có thể làm sai nội dung hoặc giọng. Khi chưa rõ, dùng tiếng Việt trung tính, rõ nghĩa.
 
 | Ngữ cảnh | Điều cần chú ý |
 |---|---|
@@ -30,7 +28,7 @@ Tự xác định mục đích, người đọc, quan hệ xưng hô, kênh sử
 | Bài cá nhân, sáng tác | Giữ điểm nhìn, cảm xúc, nhịp, hình ảnh và dụng ý |
 | Dịch thuật | Giữ nghĩa, sắc thái và giọng bản gốc; không tự thêm luận điểm |
 
-Các ngữ cảnh có thể kết hợp. Đây là điều cần cân nhắc, không phải mẫu đầu ra cố định.
+Có thể kết hợp các lưu ý theo ngữ cảnh.
 
 ## Giữ nghĩa trước khi sửa giọng
 
@@ -42,9 +40,9 @@ Các ngữ cảnh có thể kết hợp. Đây là điều cần cân nhắc, kh
 
 ## Biên tập
 
-Đọc toàn văn trước khi sửa. Làm rõ chỗ mơ hồ, gỡ câu vòng vo, sửa từ lệch nghĩa và bỏ phần lặp không có tác dụng. Chỉ đổi những gì giúp văn bản hoàn thành đúng mục đích.
+Đọc toàn văn trước khi sửa. Làm rõ chỗ mơ hồ, gỡ câu vòng vo, sửa từ lệch nghĩa và bỏ phần lặp thừa. Chỉ sửa khi có ích cho mục đích của văn bản.
 
-Chọn từ theo nghĩa và người đọc. Không tự động loại từ Hán Việt, dịch hết từ Anh hoặc giữ hết từ Anh. Giữ thuật ngữ ngành khi cần chính xác, giải thích khi người đọc chưa biết.
+Chọn từ theo nghĩa và người đọc. Cân nhắc từng từ Hán Việt hay tiếng Anh. Giữ thuật ngữ ngành để bảo đảm độ chính xác và giải thích khi người đọc chưa biết.
 
 Xưng hô nhất quán theo từng người nói và quan hệ. Đổi giữa “tôi” và “chúng tôi” có thể đúng nếu chủ thể đổi. Không ép mọi văn bản dùng “mình/bạn”.
 
@@ -56,23 +54,23 @@ Khi sửa, giữ cách ghi số và đơn vị nhất quán; không tự đổi 
 
 ## Kiểm tra trước khi trả
 
-Đối chiếu bản trước và sau: có mất ý, thêm ý, đổi mức chắc chắn hay làm mất giọng không? Đọc lại để bắt câu mới sửa nghe gượng. Không viết lại chỉ để khác bản gốc.
+So hai bản để phát hiện ý thêm, ý mất, thay đổi mức chắc chắn hoặc lệch giọng. Đọc lại câu vừa sửa để tránh gượng. Không sửa chỉ để khác bản gốc.
 
-Với file hoặc bài dài, dùng công cụ nếu có Python. Lưu bản trước khi sửa, quét trước/sau rồi so khác biệt. Đường dẫn dưới đây tính từ thư mục cài skill; dùng đường dẫn tuyệt đối khi chạy ở nơi khác:
+Với file hoặc bài dài, lưu bản gốc rồi dùng Python (nếu có) để quét hai bản và so khác biệt. Chạy từ thư mục cài skill hoặc dùng đường dẫn tuyệt đối.
 
 ```bash
 python3 scripts/vi_scan.py scan FILE.md
 python3 scripts/vi_scan.py verify TRUOC.md SAU.md
 ```
 
-Cờ của máy quét là gợi ý cần đọc lại, không phải lệnh xóa. `verify` so chuỗi số/ngày, URL, code và frontmatter, kể cả số lần xuất hiện; không kiểm được nghĩa câu hay mọi tên riêng. Sửa khác biệt ngoài ý muốn, giải thích thay đổi có chủ đích. Không đổi bản gốc để làm kiểm tra đạt.
+Đọc lại chỗ máy quét đánh dấu trước khi sửa. `verify` so chuỗi số/ngày, URL, code và frontmatter, kể cả số lần xuất hiện. Vẫn cần so nghĩa câu và tên riêng. Sửa chỗ sai khác ngoài ý muốn, giải thích thay đổi có chủ đích. Giữ nguyên bản gốc khi kiểm tra.
 
 Câu trả lời ngắn chỉ cần đọc rà. Không có công cụ thì đối chiếu thủ công; không tuyên bố đã chạy kiểm tra nếu chưa chạy.
 
 ## Trả kết quả
 
-Đưa đúng sản phẩm người dùng cần. Không mặc định kèm bảng dấu hiệu hoặc giải thích quy trình. Chỉ ghi chú thay đổi đáng kể, chỗ chưa chắc hoặc giới hạn kiểm tra khi cần. Nếu chỉ được nhờ kiểm tra, nhận xét chứ chưa sửa.
+Trả đúng sản phẩm được yêu cầu. Chỉ ghi chú thay đổi đáng kể, chỗ chưa chắc hoặc giới hạn kiểm tra khi cần. Nếu được nhờ kiểm tra, chỉ nhận xét.
 
-Tra [ví dụ và ngoại lệ](references/patterns-full.md) khi cần cân nhắc cách sửa; tra [nguồn](references/sources.md) khi cần biết căn cứ. Không cần đọc tài liệu nghiên cứu để dùng skill.
+Tra [ví dụ và ngoại lệ](references/patterns-full.md) khi cân nhắc cách sửa, hoặc [nguồn](references/sources.md) khi cần biết căn cứ.
 
 Skill không phụ thuộc một mô hình cụ thể, không chấm tác giả là người hay AI và không hứa vượt detector. Điểm quét thấp không chứng minh văn hay hoặc đúng. Khi bảo trì, đồng bộ các nguyên tắc này với `AGENTS.md` và README.

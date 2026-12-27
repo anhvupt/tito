@@ -1,4 +1,4 @@
-import { BRANCH_BASES } from "./git-flow.js";
+import { BRANCH_BASES, mergeDecision, type MergeContext } from "./git-flow.js";
 
 export type HookVerdict = {
   permission: "allow" | "ask" | "deny";
@@ -186,7 +186,12 @@ function isApproveFlag(token: string): boolean {
   return token.startsWith("-") && !token.startsWith("--") && token.includes("a");
 }
 
-function decideGh(toks: string[], autoMerge: boolean): HookVerdict {
+function decidePullRequestMerge(context: MergeContext): HookVerdict {
+  const decision = mergeDecision({ ...context, userAskedToMerge: false });
+  return decision.allowed ? ALLOW : ask("Merging a pull request requires confirmation.");
+}
+
+function decideGh(toks: string[], mergeContext: MergeContext): HookVerdict {
   const pr = toks.indexOf("pr", 1);
   if (pr < 0) return ALLOW;
   const rest = toks.slice(pr + 1);
@@ -194,7 +199,7 @@ function decideGh(toks: string[], autoMerge: boolean): HookVerdict {
     return deny("Tito never approves a pull request.");
   }
   if (rest.includes("merge")) {
-    return autoMerge ? ALLOW : ask("Merging a pull request requires confirmation.");
+    return decidePullRequestMerge(mergeContext);
   }
   return ALLOW;
 }
@@ -209,12 +214,12 @@ function decideNpm(toks: string[]): HookVerdict {
 function decideSegment(
   segment: string,
   currentBranch: string | undefined,
-  autoMerge: boolean,
+  mergeContext: MergeContext,
 ): HookVerdict {
   const toks = tokenize(segment);
   const cmd = toks[0];
   if (cmd === "git") return decideGit(toks, currentBranch);
-  if (cmd === "gh") return decideGh(toks, autoMerge);
+  if (cmd === "gh") return decideGh(toks, mergeContext);
   if (cmd === "npm") return decideNpm(toks);
   return ALLOW;
 }
@@ -222,12 +227,12 @@ function decideSegment(
 export function decideShell(
   command: string,
   currentBranch: string | undefined,
-  autoMerge?: boolean,
+  merge: MergeContext | boolean = {},
 ): HookVerdict {
-  const mergeOn = autoMerge === true;
+  const mergeContext = typeof merge === "boolean" ? { autoMerge: merge } : merge;
   let best: HookVerdict = ALLOW;
   for (const segment of splitCommand(command)) {
-    const verdict = decideSegment(segment, currentBranch, mergeOn);
+    const verdict = decideSegment(segment, currentBranch, mergeContext);
     if (rank(verdict) > rank(best)) best = verdict;
   }
   return best;
@@ -286,11 +291,10 @@ function decideGitPush(body: Record<string, unknown>, currentBranch: string): Ho
   return best;
 }
 
-export function decideMcp(input: {
+export function decideMcp(input: MergeContext & {
   toolName: string;
   toolInput: string;
   currentBranch: string;
-  autoMerge: boolean;
 }): HookVerdict {
   if (!MCP_GUARDED.has(input.toolName)) return ALLOW;
   const body = parseMcpInput(input.toolInput);
@@ -299,7 +303,7 @@ export function decideMcp(input: {
     return ask("npm publish requires confirmation.");
   }
   if (input.toolName === "merge_pull_request") {
-    return input.autoMerge ? ALLOW : ask("Merging a pull request requires confirmation.");
+    return decidePullRequestMerge(input);
   }
   if (input.toolName === "create_pull_request_review") {
     const event = fieldString(body, "event") ?? fieldString(body, "state");
