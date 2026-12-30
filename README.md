@@ -152,6 +152,8 @@ skills stay untouched.
 Both `init` and `upgrade` ship [file size guidance](templates/cursor/rules/tito-code-file-size.mdc)
 for TypeScript, HTML, SCSS, C# handlers and services, and tests. The ranges
 prompt a review of responsibilities. Line count alone never blocks a change.
+For Angular, keep global routes in `app.routes.ts` and lazy-load substantial
+route groups from each feature's own routes file with `loadChildren`.
 Keep project overrides in a separate rule or outside the Tito bootstrap in
 `AGENTS.md` because upgrades replace the shipped rule.
 

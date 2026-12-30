@@ -23,3 +23,10 @@ Explain rule installation, refresh and project overrides in README.md.
 ## Slices and branch
 
 One library slice on `feat/code-file-size-guidance`. Commit tests first and check for missing guidance before adding the rule and documentation.
+
+## Approved Angular follow-up
+
+Keep global routing in the app and substantial child route groups in each Angular feature. Use lazy loading and preserve existing navigation, guards and provider scope. Extend the same rule, handoffs and README on this branch. No screen change.
+
+- RF-07 [integration] [AAA] Writers and reviewers receive Angular guidance. Arrange an empty project. Act by confirming init. Assert the installed rule describes feature routes, lazy loading and deep link checks.
+- RF-08 [integration] [AAA] Upgrades refresh Angular guidance. Arrange an obsolete rule. Act by confirming a files-only upgrade. Assert the feature route path and lazy loading guidance appear alongside preserved project conventions.

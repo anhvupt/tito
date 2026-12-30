@@ -20,3 +20,5 @@ Give each file one responsibility. Choose descriptive names that reflect the beh
 These ranges are advisory. Never block a change on line count alone. Skip generated files and configuration. Shorter files are fine.
 
 When implementing or reviewing a touched file above the threshold, look for responsibilities that change independently. Extract a named component, function or test suite only when it makes the behavior easier to follow or test. Keep cohesive code and related fixtures together. Avoid numbered fragments and tiny forwarding files. In review, explain the concrete maintenance problem and suggest a boundary if one exists.
+
+In Angular, keep auth, shells and global redirects in `app.routes.ts`. Move substantial route groups to `features/<feature>/<feature>.routes.ts` with relative child paths. Lazy-load each group via `loadChildren: () => import(...)`. Use `loadComponent` for standalone screens when useful. Preserve URLs, route order, providers and guards. Test deep links.
