@@ -617,9 +617,9 @@ test("[integration] RF-07 init gives writers and reviewers advisory file sizes",
     "Unit tests | 150–350 | 500",
     "Integration and E2E tests | 250–500 | 700",
   ]) assert.ok(rule.includes(row), row);
-  const execute = readFileSync(join(root, ".cursor/skills/tito/references/execute.md"), "utf8");
-  for (const heading of ["Code", "Review"]) {
-    const section = execute.split("## " + heading + "\n")[1]?.split("\n## ")[0];
+  for (const [file, heading] of [["packets.md", "Packet"], ["execute.md", "Review"]]) {
+    const reference = readFileSync(join(root, ".cursor/skills/tito/references", file), "utf8");
+    const section = reference.split("## " + heading + "\n")[1]?.split("\n## ")[0];
     assert.ok(section?.includes("tito-code-file-size.mdc"), heading);
   }
 });
