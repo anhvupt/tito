@@ -12,6 +12,33 @@ const cliPath = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const oldBootstrap = `${TITO_BOOTSTRAP_START}\n# Tito bootstrap\n\nOld Tito text.\n${TITO_BOOTSTRAP_END}\n`;
 
+test("[integration] T10 upgrade refreshes full suite instructions and keeps focused checks direct", (t) => {
+  const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const manifest = '{"scripts":{"test":"project-tests"}}\n';
+  writeFileSync(join(root, "package.json"), manifest);
+  writeFileSync(join(root, "AGENTS.md"), oldBootstrap);
+  mkdirSync(join(root, ".cursor/skills/tito/references"), { recursive: true });
+  const reference = ".cursor/skills/tito/references/execute.md";
+  writeFileSync(join(root, reference), "Old verification instructions.\n");
+
+  const result = spawnSync(
+    process.execPath,
+    [cliPath, "upgrade", "--confirm", "--files-only", "--root", root],
+    { encoding: "utf8" },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  for (const path of ["AGENTS.md", reference]) {
+    const instructions = readFileSync(join(root, path), "utf8");
+    assert.match(instructions, /run focused checks directly/i, path);
+    assert.match(instructions, /npx tito test full -- npm test/, path);
+    assert.match(instructions, /one full suite at a time across linked worktrees/i, path);
+    assert.match(instructions, /immediately before/i, path);
+  }
+  assert.equal(readFileSync(join(root, "package.json"), "utf8"), manifest);
+});
+
 test("upgrade replaces Tito files and leaves consumer rules", () => {
   const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
   mkdirSync(join(root, ".cursor/rules"), { recursive: true });
