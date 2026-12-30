@@ -1,6 +1,6 @@
 {
   "name": "@anhvupt/tito",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Chat-first engineering coordinator for solo builders. The plan is the spec: decisions, test cases, and docs.",
   "license": "Apache-2.0",
   "type": "module",
@@ -15,7 +15,7 @@
   ],
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test test/",
+    "test": "npm run build && node dist/cli.js test full -- node --test test/",
     "eval:usage": "npm run build && node scripts/eval-usage.mjs"
   },
   "engines": {

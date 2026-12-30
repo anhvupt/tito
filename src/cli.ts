@@ -51,6 +51,7 @@ import {
   saveRetro,
 } from "./core/retro.js";
 import { formatInitError } from "./core/terminal.js";
+import { runFullSuite } from "./core/full-suite.js";
 import {
   TestFirstError,
   formatTestFirstReport,
@@ -77,6 +78,7 @@ Usage:
   tito admin remove --root <path> [--admin-root <path>]
   tito admin refresh [--admin-root <path>]
   tito admin retro [--week <YYYY-Www>] [--timezone <IANA>] [--json] [--admin-root <path>]
+  tito test full -- <command> [args...]
   tito guard test-first --base <ref> --test <file> [--root <path>]
   tito hook before-shell
   tito hook before-mcp
@@ -92,6 +94,7 @@ Commands:
   init           Install Tito files and specialist agents. Confirm before writing.
   upgrade        Install the latest Tito and replace Tito-owned files only.
   admin          Opt-in local repo index: add, list, remove, refresh, retro.
+  test           Run one full test suite at a time across Git worktrees.
   guard          Check that commit 1 changes only the listed test files.
   hook           Machine-only shell and MCP guards. Fail-open. No chat entry.
   worktree       Report stale worktrees. Confirm before removing merged clean ones.
@@ -684,7 +687,28 @@ function runWorktree(args: string[]): void {
   }
 }
 
+async function runTest(args: string[]): Promise<void> {
+  const separator = args.indexOf("--");
+  const options = separator < 0 ? args : args.slice(0, separator);
+  if (options.includes("-h") || options.includes("--help")) {
+    process.stdout.write(help);
+    return;
+  }
+  if (args[0] !== "full" || separator !== 1 || !args[2]) {
+    fail("Usage: tito test full -- <command> [args...]");
+    return;
+  }
+  try {
+    process.exitCode = await runFullSuite(args.slice(2));
+  } catch (error) {
+    fail(error instanceof Error ? error.message : "Full test suite failed.");
+  }
+}
+
 async function run(args: string[]): Promise<void> {
+  if (args[0] === "test") {
+    return runTest(args.slice(1));
+  }
   if (args[0] === "inspect") {
     runInspect(args.slice(1));
     return;
