@@ -28,6 +28,8 @@ Do not copy handoff fields, test-first commit rules, or worktree rules here. The
 
 Write or update and run only directly relevant tests for a small edit or ordinary slice. For docs-only work, use a focused check. Report each approved test ID as passing or failing, plus applicable lint and build. Flag a test beyond the approved list as new. Use focused results to open a pull request. Immediately before either kind of base-branch merge, run the full suite and verify the other required checks in `AGENTS.md`.
 
+Run focused checks directly. For the pre-merge check, use `npx tito test full -- npm test`. Replace `npm test` with the project's full suite command. If the project script already calls `tito test full`, run that script directly. Tito runs one full suite at a time across linked worktrees. Each waiting session runs its own command in its own worktree and must pass before merging. Never reuse another session's result.
+
 ## Docs gate
 
 Update the docs named in Docs impact, or record the user's waiver, before offering a pull request. After a finished module, schedule the tech docs writer and then the user docs writer for larger docs, one at a time, unless the user waives that handoff.

@@ -410,6 +410,10 @@ Rule: .cursor/rules/lifecycle.mdc
 
 **Verify.** For small edits and ordinary slices, write or update and run only directly relevant tests. Use a focused check for docs-only work. Tito reports each approved test ID as passing or failing, plus applicable lint and build.
 
+Run focused checks directly when preparing a pull request. Immediately before a user-requested merge or auto-merge, run `npx tito test full -- npm test`, substituting the project's full suite command after `--`. In Tito's own repository, `npm test` already wraps the suite. Init and upgrade deliver these instructions and preserve consumer test scripts.
+
+The wrapper runs one full suite at a time across linked worktrees using the same local Git common directory. A waiting session runs its own command and needs its own passing result. Separate clones and unwrapped commands run independently. A nested wrapper in the same worktree reuses the lock. A nested request for another linked worktree fails so it cannot wait on its own parent.
+
 **Docs gate.** Docs named in Docs impact are updated, or the user waives them, before Tito offers to open a pull request. After a finished module, Tito still schedules the tech docs writer and then the user docs writer for larger docs, one at a time, unless the user waives that handoff.
 
 **Review.** The short code-review walkthrough stays. Do not redesign it. Review fixes still go into one plan named `review/<slug>` on the same branch, as below.

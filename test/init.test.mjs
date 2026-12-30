@@ -75,6 +75,25 @@ test("[integration] PM-6 fresh init pins every card and writes the default model
   }
 });
 
+test("[integration] T10 init installs full suite instructions and leaves focused checks direct", (t) => {
+  const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const manifest = '{"scripts":{"test":"project-tests"}}\n';
+  writeFileSync(join(root, "package.json"), manifest);
+
+  const result = run(root, ["init", "--profile", "solo-balanced", "--root", root, "--confirm"]);
+
+  assert.equal(result.status, 0, result.stderr);
+  for (const path of ["AGENTS.md", ".cursor/skills/tito/references/execute.md"]) {
+    const instructions = readFileSync(join(root, path), "utf8");
+    assert.match(instructions, /run focused checks directly/i, path);
+    assert.match(instructions, /npx tito test full -- npm test/, path);
+    assert.match(instructions, /one full suite at a time across linked worktrees/i, path);
+    assert.match(instructions, /immediately before/i, path);
+  }
+  assert.equal(readFileSync(join(root, "package.json"), "utf8"), manifest);
+});
+
 test("init previews specialist agents and writes only after confirmation", () => {
   const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
   const preview = run(root, ["init", "--profile", "solo-balanced", "--root", root]);

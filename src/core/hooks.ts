@@ -211,12 +211,33 @@ function decideNpm(toks: string[]): HookVerdict {
   return ALLOW;
 }
 
+// Inspect the forwarded argv without reparsing quoted arguments as shell text.
+function unwrapFullSuite(tokens: string[]): string[] {
+  let start = 0;
+  while (start < tokens.length) {
+    let test = start + 1;
+    const command = tokens[start]!;
+    if (/(?:^|[\\/])npx$/.test(command)) {
+      while (tokens[test] === "-y" || tokens[test] === "--yes") test++;
+      if (!/^(?:@anhvupt\/)?tito(?:@.+)?$/.test(tokens[test] ?? "")) break;
+      test++;
+    } else if (/(?:^|[\\/])node$/.test(command) && /(?:^|[\\/])dist[\\/]cli\.js$/.test(tokens[test] ?? "")) {
+      test++;
+    } else if (!/(?:^|[\\/])tito$/.test(command)) {
+      break;
+    }
+    if (tokens[test] !== "test" || tokens[test + 1] !== "full" || tokens[test + 2] !== "--") break;
+    start = test + 3;
+  }
+  return tokens.slice(start);
+}
+
 function decideSegment(
   segment: string,
   currentBranch: string | undefined,
   mergeContext: MergeContext,
 ): HookVerdict {
-  const toks = tokenize(segment);
+  const toks = unwrapFullSuite(tokenize(segment));
   const cmd = toks[0];
   if (cmd === "git") return decideGit(toks, currentBranch);
   if (cmd === "gh") return decideGh(toks, mergeContext);
