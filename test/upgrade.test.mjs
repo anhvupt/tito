@@ -741,3 +741,24 @@ test("[integration] H21 upgrade --confirm creates .cursor/hooks.json when missin
   }
 });
 
+
+test("[integration] RF-08 upgrade refreshes file guidance and preserves project conventions", (t) => {
+  // Arrange
+  const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const rules = join(root, ".cursor/rules");
+  mkdirSync(rules, { recursive: true });
+  const project = "Keep billing fixtures together.\n";
+  writeFileSync(join(rules, "code-file-size.mdc"), project);
+  writeFileSync(join(rules, "tito-code-file-size.mdc"), "obsolete\n");
+  writeFileSync(join(root, "AGENTS.md"), oldBootstrap + project);
+
+  // Act
+  const result = spawnSync(process.execPath, [cliPath, "upgrade", "--confirm", "--files-only", "--root", root], { encoding: "utf8" });
+
+  // Assert
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(rules, "code-file-size.mdc"), "utf8"), project);
+  assert.ok(readFileSync(join(root, "AGENTS.md"), "utf8").endsWith(project));
+  assert.match(readFileSync(join(rules, "tito-code-file-size.mdc"), "utf8"), /one responsibility/i);
+});
