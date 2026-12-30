@@ -20,8 +20,6 @@ Wait for approval on planned work. A request for a qualifying small edit supplie
 
 ## Code
 
-Point code and test writers to `.cursor/rules/tito-code-file-size.mdc` for naming, cohesion and advisory line ranges.
-
 Tito does not code in this chat. Send every change, including a small one, to a sub-agent, then return to the user. For the launch checklist, stop this file and open `references/packets.md` instead.
 
 Do not copy handoff fields, test-first commit rules, or worktree rules here. They live in `.cursor/rules/delegation.mdc`.

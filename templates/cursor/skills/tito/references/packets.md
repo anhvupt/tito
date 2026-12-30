@@ -12,6 +12,8 @@ Every sub-agent launch names the model slug from the live catalog. Card pins and
 
 ## Packet
 
+Point code and test writers to `.cursor/rules/tito-code-file-size.mdc` for naming, cohesion and advisory line ranges.
+
 No chat history. Maximum 1,200 estimated tokens. The writer follows the approved scope, from the plan or direct edit request. Stop for fresh routing if scope grows.
 
 ## Caps
