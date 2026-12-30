@@ -608,6 +608,11 @@ test("[integration] RF-07 init gives writers and reviewers advisory file sizes",
   assert.match(rule, /descriptive names/i);
   assert.match(rule, /never block/i);
   assert.match(rule, /generated.*config/i);
+  for (const term of [
+    "Angular", "app.routes.ts", "features/<feature>/<feature>.routes.ts",
+    "loadChildren", "import(", "relative", "loadComponent", "standalone",
+    "URLs", "order", "providers", "guards", "deep links",
+  ]) assert.ok(rule.includes(term), term);
   for (const row of [
     "TypeScript | 150–300 | 500",
     "HTML | 100–250 | 400",

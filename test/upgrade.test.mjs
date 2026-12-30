@@ -760,5 +760,8 @@ test("[integration] RF-08 upgrade refreshes file guidance and preserves project 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(join(rules, "code-file-size.mdc"), "utf8"), project);
   assert.ok(readFileSync(join(root, "AGENTS.md"), "utf8").endsWith(project));
-  assert.match(readFileSync(join(rules, "tito-code-file-size.mdc"), "utf8"), /one responsibility/i);
+  const rule = readFileSync(join(rules, "tito-code-file-size.mdc"), "utf8");
+  assert.match(rule, /one responsibility/i);
+  assert.ok(rule.includes("features/<feature>/<feature>.routes.ts"));
+  assert.match(rule, /loadChildren/);
 });
