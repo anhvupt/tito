@@ -38,6 +38,12 @@ function alive(pid: number): boolean {
   }
 }
 
+// On POSIX a nested command can outlive its process group leader.
+function suiteAlive(registration: string): boolean {
+  const pid = Number(registration);
+  return alive(groups ? -pid : pid);
+}
+
 // A supervisor must register inside the numbered directory before starting a
 // command. If recovery wins that race, mkdir fails and no command can start.
 function release(path: string): boolean {
@@ -46,7 +52,7 @@ function release(path: string): boolean {
     for (const number of numbers(path)) {
       const ticket = join(path, number);
       for (const child of numbers(ticket)) {
-        if (alive(groups ? -Number(child) : Number(child))) return false;
+        if (suiteAlive(child)) return false;
         rmdirSync(join(ticket, child));
       }
       rmdirSync(ticket);
@@ -88,7 +94,7 @@ function inheritedTicket(root: string, worktree: string): boolean {
   if (dirname(path) !== root || !contender.test(basename(path))) return false;
   try {
     if (!numbers(path).includes(basename(ticket)) ||
-        !numbers(ticket).some((pid) => alive(Number(pid)))) return false;
+        !numbers(ticket).some(suiteAlive)) return false;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;

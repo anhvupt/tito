@@ -217,7 +217,9 @@ function unwrapFullSuite(tokens: string[]): string[] {
   while (start < tokens.length) {
     let test = start + 1;
     const command = tokens[start]!;
-    if (/(?:^|[\\/])npx$/.test(command) && tokens[test] === "tito") {
+    if (/(?:^|[\\/])npx$/.test(command)) {
+      while (tokens[test] === "-y" || tokens[test] === "--yes") test++;
+      if (!/^(?:@anhvupt\/)?tito(?:@.+)?$/.test(tokens[test] ?? "")) break;
       test++;
     } else if (/(?:^|[\\/])node$/.test(command) && /(?:^|[\\/])dist[\\/]cli\.js$/.test(tokens[test] ?? "")) {
       test++;
