@@ -237,6 +237,7 @@ node dist/cli.js admin list
 node dist/cli.js admin refresh
 node dist/cli.js admin remove --root /path/to/repo
 node dist/cli.js admin retro --week 2026-W40
+node dist/cli.js test full -- node --test test/
 node dist/cli.js guard test-first --base "$slice_base" --test test/example.test.mjs
 node dist/cli.js hook before-shell
 node dist/cli.js hook before-mcp
@@ -311,6 +312,34 @@ only directly relevant tests. The implementation handoff lists their paths.
 Passing focused tests count toward slice completion and opening the pull
 request. Run the full suite only immediately before merging a pull request
 into a base branch, for either a user-requested merge or auto-merge.
+
+### Running the full suite across worktrees
+
+In a project that uses Tito, run focused checks directly while preparing a
+pull request. Immediately before merging, run the project's full suite through
+Tito from the worktree you plan to merge.
+
+```sh
+npx tito test full -- npm test
+```
+
+Replace `npm test` after `--` with your project's command and arguments.
+The command runs in the current directory and keeps its output and exit code.
+In Tito's own repository, `npm test` already builds the CLI and wraps the suite.
+For other projects, `tito init` installs these instructions and `tito upgrade`
+refreshes them. Both leave your test scripts unchanged.
+
+Tito uses Git's common directory to run one full suite at a time across
+linked worktrees on the same machine. If a suite is running, the next session
+waits automatically, then runs its own command. Each branch must pass its
+own tests. Ctrl+C stops a waiting session without cancelling the active suite.
+After an interrupted run, Tito checks for surviving processes before reclaiming
+an abandoned lock.
+
+Only commands using the wrapper participate. Separate clones and CI machines
+run independently. A nested wrapper in the same worktree reuses the active
+lock. Starting a nested suite in another linked worktree fails to avoid a
+deadlock. Start that run from a separate session instead.
 
 ## Git flow
 
