@@ -20,6 +20,8 @@ Wait for approval on planned work. A request for a qualifying small edit supplie
 
 ## Code
 
+Point code and test writers to `.cursor/rules/tito-code-file-size.mdc` for naming, cohesion and advisory line ranges.
+
 Tito does not code in this chat. Send every change, including a small one, to a sub-agent, then return to the user. For the launch checklist, stop this file and open `references/packets.md` instead.
 
 Do not copy handoff fields, test-first commit rules, or worktree rules here. They live in `.cursor/rules/delegation.mdc`.
@@ -33,6 +35,8 @@ Write or update and run only directly relevant tests for a small edit or ordinar
 Update the docs named in Docs impact, or record the user's waiver, before offering a pull request. After a finished module, schedule the tech docs writer and then the user docs writer for larger docs, one at a time, unless the user waives that handoff.
 
 ## Review
+
+Ask reviewers to use `.cursor/rules/tito-code-file-size.mdc` to identify mixed responsibilities. Line count alone never blocks approval.
 
 Provide the review handoff and stop. Review routing, Bugbot, and browser verification live in `.cursor/rules/delegation.mdc`. Pull-request and merge rules live in `AGENTS.md`. Never approve a pull request.
 
