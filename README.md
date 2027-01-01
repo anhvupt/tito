@@ -118,7 +118,8 @@ The first `init` prints the plan and writes nothing. In a terminal, omitting
 `solo-fast`. A script or piped command must still pass `--profile`.
 `--confirm` creates the missing `tito.yaml`, specialist agents, and `/tito`
 skills. It also installs Tito's scoped rules under `.cursor/rules/`
-(pull-request, screen-language, vietnamese-copy, init-upgrade-admin, and commit-branch). If
+including pull-request, screen-language, vietnamese-copy, init-upgrade-admin,
+commit-branch, and `tito-code-file-size.mdc` for implementation and review. If
 `AGENTS.md` already exists, Tito appends its bootstrap and leaves
 the existing guidance in place. It refuses to overwrite a Tito file that is
 already there. In a terminal, `tito init --confirm` then asks for the git base
@@ -146,7 +147,17 @@ npx tito upgrade --confirm
 
 `--confirm` installs the latest `@anhvupt/tito` and refreshes Tito-owned
 agents, skills, and scoped rules. Consumer rules, agents, and other project
-skills stay untouched. In `AGENTS.md`, it refreshes a bootstrap bounded
+skills stay untouched.
+
+Both `init` and `upgrade` ship [file size guidance](templates/cursor/rules/tito-code-file-size.mdc)
+for TypeScript, HTML, SCSS, C# handlers and services, and tests. The ranges
+prompt a review of responsibilities. Line count alone never blocks a change.
+For Angular, keep global routes in `app.routes.ts` and lazy-load substantial
+route groups from each feature's own routes file with `loadChildren`.
+Keep project overrides in a separate rule or outside the Tito bootstrap in
+`AGENTS.md` because upgrades replace the shipped rule.
+
+In `AGENTS.md`, it refreshes a bootstrap bounded
 by one unindented `<!-- tito:bootstrap start -->` line and one unindented
 `<!-- tito:bootstrap end -->` line in that order. Text outside those markers
 stays byte for byte. If there are

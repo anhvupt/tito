@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { measurePaths } from "../dist/core/budgets.js";
+import { budgetFailures, measurePaths } from "../dist/core/budgets.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -140,4 +140,20 @@ test("[unit] BT-5 each topic rule is byte-identical in .cursor/rules and templat
     // Assert
     assert.equal(Buffer.compare(live, shipped), 0, name);
   }
+});
+
+test("[unit] RF-09 file guidance is scoped, mirrored and within instruction budgets", () => {
+  // Arrange
+  const path = "rules/tito-code-file-size.mdc";
+
+  // Act
+  const shipped = readFileSync(join(repoRoot, "templates/cursor", path), "utf8");
+  const { body, description } = parseRule(shipped);
+
+  // Assert
+  assert.equal(readFileSync(join(repoRoot, ".cursor", path), "utf8"), shipped);
+  assert.match(shipped, /^alwaysApply: false$/m);
+  assert.ok(description.length > 0 && description.length <= 160);
+  assert.ok(body.length <= 1600);
+  assert.deepEqual(budgetFailures(measurePaths(repoRoot)), []);
 });

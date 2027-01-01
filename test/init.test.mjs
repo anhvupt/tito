@@ -611,3 +611,39 @@ test("[integration] H22 init without --confirm prints hooks.json create or appen
   }
 });
 
+
+test("[integration] RF-07 init gives writers and reviewers advisory file sizes", (t) => {
+  // Arrange
+  const root = mkdtempSync(join(repoRoot, ".tmp-tito-init-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  // Act
+  const result = run(root, ["init", "--profile", "solo-balanced", "--root", root, "--confirm"]);
+
+  // Assert
+  assert.equal(result.status, 0, result.stderr);
+  const rule = readFileSync(join(root, ".cursor/rules/tito-code-file-size.mdc"), "utf8");
+  assert.match(rule, /one responsibility/i);
+  assert.match(rule, /descriptive names/i);
+  assert.match(rule, /never block/i);
+  assert.match(rule, /generated.*config/i);
+  for (const term of [
+    "Angular", "app.routes.ts", "features/<feature>/<feature>.routes.ts",
+    "loadChildren", "import(", "relative", "loadComponent", "standalone",
+    "URLs", "order", "providers", "guards", "deep links",
+  ]) assert.ok(rule.includes(term), term);
+  for (const row of [
+    "TypeScript | 150–300 | 500",
+    "HTML | 100–250 | 400",
+    "SCSS | 100–200 | 300",
+    "C# handler | 100–200 | 300",
+    "C# service | 150–300 | 500",
+    "Unit tests | 150–350 | 500",
+    "Integration and E2E tests | 250–500 | 700",
+  ]) assert.ok(rule.includes(row), row);
+  for (const [file, heading] of [["packets.md", "Packet"], ["execute.md", "Review"]]) {
+    const reference = readFileSync(join(root, ".cursor/skills/tito/references", file), "utf8");
+    const section = reference.split("## " + heading + "\n")[1]?.split("\n## ")[0];
+    assert.ok(section?.includes("tito-code-file-size.mdc"), heading);
+  }
+});
