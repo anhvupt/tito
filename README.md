@@ -1,39 +1,90 @@
 # Tito
 
-Tito helps solo builders in Cursor take a change from “where does this happen?”
-to a tested pull request. Install it in each project and work in one chat.
-Tito finds the relevant code, brings in specialists when needed, and keeps the
-decisions, tests, and documentation together in a plan you can review.
+Tito coordinates coding agents in Cursor for solo developers. Planned changes
+follow a **spec-first, test-first** workflow. You review the user outcome,
+trade-offs, screen behavior, and test cases before anyone writes code. The
+writer then records the spec and demonstrates the bug or missing behavior
+with a failing test.
 
-## What to ask in Cursor
+[Set up Tito](#set-up-one-project) · [Try a prompt](#what-to-ask-in-cursor) · [Upgrade](#upgrade-an-existing-project)
 
-| When you need to… | Try asking | What you get |
-| --- | --- | --- |
-| Find your way around a project | “Trace the search box from the page to the database. Where are the filters applied?” | A read-only walkthrough of the files and calls involved. |
-| Fix a small mistake | “Correct the broken setup link in README.md and check the target.” | A documentation writer makes the local edit and checks the link. |
-| Decide how a feature should work | “Plan a way to share a filtered search by copying the URL.” | A proposed behavior, trade-offs, test cases, and a list of affected files and docs to review before coding. |
-| Check a change before shipping | “Review this branch for cases where reopening a shared search loses a filter.” | A read-only review focused on regressions and missing tests. |
+## From a feature request to a test
 
-### From a feature request to a test
+> Plan a way to share a filtered search by copying the URL.
 
-Suppose your search page already supports filters, but a teammate opening a
-copied link sees every result. A key decision is what happens when the link
-and the teammate's saved preferences disagree.
+Your teammate opens a link to open issues and sees closed issues instead.
+Their saved filter won. Should following your link change what they see
+tomorrow?
 
-Tito can trace how the page loads preferences and propose that filters in
-the URL take priority for that visit. You can check the proposal against a
-concrete example before approving it.
+Tito traces where the app reads and saves filters. The plan starts with
+the teammate's workflow and makes the decision concrete enough to review.
 
-> **Integration test** — Opening a shared search preserves the recipient's preferences.
+- **Domain** — Teammates need to see the same issues when discussing a bug.
+- **Decision** — Give the URL priority for this visit. Saving the shared filter
+  would make the search easy to resume, but it would overwrite a personal default.
+- **Screen contract** — On the English search page, `/search?status=open`
+  selects “Open”. The existing “Closed” default still applies at `/search`.
+
+> **SEARCH-01 [integration]** Opening a shared search preserves the recipient's preferences.
 >
 > - **Arrange** Save “Closed” as the recipient's default status.
 > - **Act** Open `/search?status=open`, then visit `/search` without a filter.
-> - **Assert** The shared link shows open items. The second visit shows closed items.
+> - **Assert** The shared link shows open issues. The second visit shows closed issues.
 
-Once you approve the plan and branch, Tito hands the work to a specialist.
-The writer records the spec, checks that the test fails, implements the change,
-and reruns the relevant tests. Tito reports the results and tracks documentation
-updates and review fixes on the same pull request.
+The second visit catches a tempting shortcut. Writing “Open” to the saved
+preferences would pass the first assertion and break the second.
+
+The plan also names the docs to update, the implementation steps, and the
+branch. After approval, the writer records the spec, runs SEARCH-01 and
+checks that it fails for the expected reason. The smallest fix here is to
+change how the page picks its initial filter and leave the save path alone.
+The writer reruns SEARCH-01 and the relevant search tests.
+
+### Verify the test came first
+
+A slice is one reviewable step in the plan. The writer drafts the spec first
+and keeps it out of the first commit, which contains only approved tests.
+Tito needs explicit permission to commit.
+
+Capture the starting point before the slice begins. Run the guard after the
+test and implementation commits, using your project's test path.
+
+```sh
+# Before the slice
+slice_base=$(git rev-parse HEAD)
+
+# After the commits
+npx tito guard test-first --base "$slice_base" --test test/shared-search.test.mjs
+```
+
+The guard checks the order of changes in Git history.
+Repeat `--test` for each approved path. Later commits must leave tests untouched,
+so dropping the second assertion to get a green build would fail the guard.
+Only running the test before and after the fix shows that it failed and then passed.
+
+## Engineering values and conventions
+
+**Start with the outcome.** Teammates should be able to discuss the same
+issues without losing their saved filters. State both goals in the plan so
+reviewers can spot a shortcut that satisfies only one of them.
+
+**Research before choosing a tool.** For shared search, Tito checks the
+router maintainer's query parameter docs against the version and patterns
+in your repo. If the existing router handles the job, reuse it. A proposal
+for a custom parser should explain where maintained options fall short and
+what the extra code will cost to maintain.
+
+**Keep related behavior together.** If the search component handles routing,
+preference writes, and rendering, extract a pure function such as
+`resolveInitialStatus(urlStatus, savedStatus)`. The name tells reviewers
+when the priority rule applies. You can test it without mounting the page.
+
+The [file size guidance](templates/cursor/rules/tito-code-file-size.mdc)
+prompts a review of responsibilities above 500 lines of TypeScript. Line
+count alone never blocks a change. The rule also covers HTML, SCSS, C#
+handlers and services, and tests. In Angular, keep global routes in
+`app.routes.ts` and use `loadChildren` to lazy-load large route groups from
+each feature's routes file.
 
 ## Set up one project
 
@@ -76,6 +127,15 @@ chat or invoke `/tito` explicitly. When you're ready to start local services,
 use `/tito-local-startup`. It checks the branch and asks before touching a
 dirty checkout or running pending migrations.
 
+## What to ask in Cursor
+
+| When you need to… | Try asking | What you get |
+| --- | --- | --- |
+| Find your way around a project | “Trace the search box from the page to the database. Where are the filters applied?” | A read-only walkthrough of the files and calls involved. |
+| Fix a small mistake | “Correct the broken setup link in README.md and check the target.” | A documentation writer makes the local edit and checks the link. |
+| Decide how a feature should work | “Plan a way to share a filtered search by copying the URL.” | A proposed behavior, trade-offs, test cases, and a list of affected files and docs to review before coding. |
+| Check a change before shipping | “Review this branch for cases where reopening a shared search loses a filter.” | A read-only review focused on regressions and missing tests. |
+
 ## Choose how much to review
 
 Tito uses **Ask** for read-only questions. An explicit request for a small,
@@ -97,7 +157,7 @@ uncommitted work and needs explicit permission to commit, push, publish, or
 deploy. Read-only specialists can investigate together. Only one writer works
 on a given plan or checkout at a time.
 
-### Project settings
+## Project settings
 
 For example, to review each pull request before opening it, set
 `git.autoPullRequest` to `false` in your project's `tito.yaml`.
@@ -115,13 +175,18 @@ product:
 ```
 
 Use `vi` for Vietnamese screen text and routes or `en` for English. Code stays
-in English. Tenancy can be `single` or `multi`. The optional `models` section
+in English. Globalized apps store timestamps in UTC and display them in the
+user's time zone. Tenancy can be `single` or `multi`. The optional `models` section
 pins Cursor models by role. Tito asks if a requested model is unavailable.
 
 ### Branches and pull requests
 
-Tito suggests a branch and waits for you to accept it before checkout. One
-approved plan uses one branch and one pull request. Later steps update the same
+Tito suggests a branch and waits for you to accept it before checkout.
+The commit type matches the branch type. On `feat/share-filtered-search`,
+a subject could be `feat: honor shared filters without changing saved preferences.`
+Use one complete sentence of at most 70 words after the type.
+
+One approved plan uses one branch and one pull request. Later steps update the same
 pull request, including review fixes, checks, and numbered steps to reproduce
 the happy path. Tito updates the agreed docs before offering the pull request
 unless you waive them.
@@ -171,13 +236,9 @@ hook entries. In a terminal, it asks about missing settings in an existing
 `tito.yaml`. Conflicts such as ambiguous bootstrap markers or invalid
 `.cursor/hooks.json` stop the upgrade before installation or file changes.
 
-Both `init` and `upgrade` install [file size guidance](templates/cursor/rules/tito-code-file-size.mdc)
-for TypeScript, HTML, SCSS, C# handlers and services, and tests. Use the line
-counts as prompts to review a file’s responsibilities. Line count alone never
-blocks a change. In Angular, keep global routes in `app.routes.ts` and use
-`loadChildren` to lazy-load large route groups from each feature’s routes file.
-Upgrades replace this rule, so keep project overrides in a separate rule or
-outside the Tito bootstrap in `AGENTS.md`.
+Both `init` and `upgrade` install the [file size rule](#engineering-values-and-conventions).
+Upgrades replace it, so keep project overrides in a separate rule or outside
+the Tito bootstrap in `AGENTS.md`.
 
 ## Other useful commands
 
@@ -208,9 +269,22 @@ node --test test/work-plan.test.mjs
 Choose the test file relevant to your change. Immediately before merging,
 run `npm test` here. It already builds the CLI and wraps the full suite.
 
-The optional `npm run eval:usage` spends Cursor tokens and requires
-`CURSOR_API_KEY` and Node.js 22.13 or newer. Add `-- --record` to write
-`evals/usage-baseline.json`.
+### Check the cost of agent instructions
+
+Run `node --test test/budgets.test.mjs` to check instruction budgets locally.
+These tests estimate one token per four characters. They can catch a growing
+prompt without making a Cursor request.
+
+For actual token counts, the optional [usage evaluation](scripts/usage-scenarios.mjs)
+runs three prompts. `ordinary` asks for a repository summary, `plan` asks for
+an onboarding plan, and `tito` asks the coordinator whether to start with
+`inspect` or a plan.
+
+**Both runs spend Cursor tokens** and require `CURSOR_API_KEY` and Node.js
+22.13 or newer. Run `npm run eval:usage -- --record` to create or replace
+`evals/usage-baseline.json`. After changing instructions, run
+`npm run eval:usage`. The check fails if any scenario uses more than 25%
+above its baseline.
 
 The examples below call the built CLI directly. Run commands individually.
 The `--confirm` examples apply changes.
@@ -239,10 +313,7 @@ node dist/cli.js worktree tidy
 node dist/cli.js worktree tidy --confirm
 ```
 
-For `guard test-first`, record `slice_base=$(git rev-parse HEAD)` before
-starting work. Repeat `--test` for each approved test path. The first commit
-must change only approved tests. Later commits must leave tests untouched.
-Run the tests separately to verify they fail before implementation.
+See [Verify the test came first](#verify-the-test-came-first) for the guard setup.
 The two `hook` commands read Cursor events as JSON on standard input.
 
 ## Acknowledgement
