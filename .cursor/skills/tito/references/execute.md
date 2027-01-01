@@ -36,6 +36,8 @@ Update the docs named in Docs impact, or record the user's waiver, before offeri
 
 ## Review
 
+Ask reviewers to use `.cursor/rules/tito-code-file-size.mdc` to identify mixed responsibilities. Line count alone never blocks approval.
+
 Provide the review handoff and stop. Review routing, Bugbot, and browser verification live in `.cursor/rules/delegation.mdc`. Pull-request and merge rules live in `AGENTS.md`. Never approve a pull request.
 
 Never commit, push, publish, deploy, or perform irreversible external actions without explicit approval.

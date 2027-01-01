@@ -171,6 +171,14 @@ hook entries. In a terminal, it asks about missing settings in an existing
 `tito.yaml`. Conflicts such as ambiguous bootstrap markers or invalid
 `.cursor/hooks.json` stop the upgrade before installation or file changes.
 
+Both `init` and `upgrade` install [file size guidance](templates/cursor/rules/tito-code-file-size.mdc)
+for TypeScript, HTML, SCSS, C# handlers and services, and tests. Use the line
+counts as prompts to review a file’s responsibilities. Line count alone never
+blocks a change. In Angular, keep global routes in `app.routes.ts` and use
+`loadChildren` to lazy-load large route groups from each feature’s routes file.
+Upgrades replace this rule, so keep project overrides in a separate rule or
+outside the Tito bootstrap in `AGENTS.md`.
+
 ## Other useful commands
 
 | From the project root | What it does |
